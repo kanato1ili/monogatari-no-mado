@@ -2,6 +2,7 @@ package jp.personal.ginga
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,7 +17,8 @@ class SettingsTest {
         assertEquals("alice", go("kaitei", *three))   // 選んでいない作品からは、並び順の次へ
         assertEquals(null, go("ginga", "ginga"))
         assertEquals("ukishima", go("peterpan"))
-        assertEquals("ginga", go("ukishima"))         // 何も選ばなければ全部をめぐる
+        assertEquals("yodaka", go("ukishima"))         // 何も選ばなければ全部をめぐる
+        assertEquals("ginga", go("chitei"))
     }
 
     @Test
@@ -25,7 +27,7 @@ class SettingsTest {
         assertEquals("ginga", back("taketori", "ginga", "taketori", "alice"))
         assertEquals("alice", back("ginga", "ginga", "taketori", "alice"))
         assertEquals("taketori", back("kaitei", "ginga", "taketori", "alice"))
-        assertEquals("ukishima", back("ginga"))
+        assertEquals("chitei", back("ginga"))
     }
 
     @Test
@@ -55,6 +57,18 @@ class SettingsTest {
         // 横向きに持っても、画面から見た右下がりは同じ向き
         t.reset(); t.feed(7f, 0f, 7f, 1, s); t.feed(7f, 2f, 6.6f, 1, s + 33_000_000)
         assertTrue("${t.x}", t.x < -.3f)
+    }
+
+    @Test
+    fun greeting() {
+        assertEquals("open", Settings.greet(true, false, false, true, true))
+        assertEquals("close", Settings.greet(false, true, false, true, true))
+        assertEquals("open", Settings.greet(true, false, true, true, true))     // 開いて解除したときは、開いたほうを見せる
+        assertEquals("wake", Settings.greet(true, false, true, true, false))
+        assertEquals("wake", Settings.greet(null, true, true, true, true))
+        assertNull(Settings.greet(null, true, false, true, true))               // 初めて見えたとき
+        assertNull(Settings.greet(true, true, false, true, true))               // アプリからホームへ戻っただけ
+        assertNull(Settings.greet(true, true, true, false, true))
     }
 
     @Test

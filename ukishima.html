@@ -18,7 +18,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 :focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 .wall{--brush:"Zen Antique","Yu Mincho",serif;--min:"Zen Antique","Yu Mincho",serif}
 .wall .ui,.wall #ring,.wall .msg{display:none!important}
-.wall.text .ui{display:block!important}.wall.text .ui>*:not(.scroll):not(.name){display:none!important}
+.wall.text .ui{display:block!important;top:max(60px,calc(env(safe-area-inset-top,0px) + 16px))!important}.wall.text .ui>*{top:0!important}.wall.text .ui>*:not(.scroll):not(.name){display:none!important}
 .wall #gl{opacity:1!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -94,7 +94,7 @@ const ss=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)};
 /* 壁紙アプリとのつなぎ（main.js と同じ約束）。?app=アプリの中、#wallpaper=文字なしの壁紙、q=負荷1〜10 */
 const APP=/[?&]app\b/.test(location.search),WALL=location.hash==='#wallpaper',LEVEL=clamp(parseInt((location.search.match(/q=(\d+)/)||[])[1]||5,10),1,10);
 const LVPX=[.32,.50,.42,.58,.78,1.0,1.3,1.7,2.2,3.0][LEVEL-1]*1e6; // 描く画素数の上限
-const O={tilt:0,clock:false,eco:false,still:false,shade:0,shadeAt:0,now:0,dbl:true,turn:true,stop:-1,every:75,bright:1,speed:1,meteor:1,fps:WALL&&LEVEL<3?30:60};
+const O={tilt:0,clock:false,eco:false,still:false,shade:0,shadeAt:0,now:0,turn:true,stop:-1,every:75,bright:1,speed:1,meteor:1,fps:WALL&&LEVEL<3?30:60};
 if(WALL)document.documentElement.classList.add('wall');
 const calm=!WALL&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 const phone=WALL?LEVEL<10:matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<900;
@@ -564,8 +564,10 @@ function resize(){const w=innerWidth,h=innerHeight,dpr=(WALL?Math.min(devicePixe
  rtM.setSize(W,H);const rk=phone?.42:.5;rtR.setSize(Math.max(2,W*rk|0),Math.max(2,H*rk|0));let a=W,b=H;for(let i=0;i<BL;i++){a=Math.max(2,a>>1);b=Math.max(2,b>>1);dn[i].setSize(a,b);if(i<BL-1)up[i].setSize(a,b)}ry.forEach(r=>r.setSize(Math.max(2,W>>2),Math.max(2,H>>2)));
  cam.aspect=w/h;const po=cam.aspect<.8;cam.fov=po?39:34;U.uMR.value=po?.122:.142;MDIR.forEach((m,i)=>m.set(...(po?[[-.10,.20],[-.10,.215],[-.10,.20]]:[[-.17,.125],[-.13,.16],[-.17,.115]])[i],-1).normalize());cam.updateProjectionMatrix();U.uRes.value.set(W,H);U.uAsp.value=cam.aspect;U.uFit.value=clamp(cam.aspect*.92,.52,1)}
 
+/* あいさつ: 画面をつけたら島へ寄っていき、折りたたみを開いたら引いて広がる */
+let nigh=1,hail=null;const greet=kind=>{const k={wake:.85,open:1.28,close:.85}[kind];if(k&&running&&!O.still&&!calm&&!trans){nigh=k;hail={k,t:0}}};
 const tgt=V(0,0,0);
-function camera(){const f=Math.tan(cam.fov*PI/360),port=cam.aspect<.8,base=Math.max(56,(cam.aspect<.8?13.4:11.8)/(f*cam.aspect)),e=1-Math.pow(1-intro,3),d=base*zoom*mix(1.55,1,e),idle=calm?0:Math.sin(time*.07)*.05,y=yaw+idle+mix(-.5,0,e)+lean.x*O.tilt*.30,p=pit+mix(-.03,0,e)+lean.y*O.tilt*(lean.y<0?.05:.13)+(calm?0:Math.sin(time*.11)*.006);
+function camera(){const f=Math.tan(cam.fov*PI/360),port=cam.aspect<.8,base=Math.max(56,(cam.aspect<.8?13.4:11.8)/(f*cam.aspect)),e=1-Math.pow(1-intro,3),d=base*zoom/nigh*mix(1.55,1,e),idle=calm?0:Math.sin(time*.07)*.05,y=yaw+idle+mix(-.5,0,e)+lean.x*O.tilt*.30,p=pit+mix(-.03,0,e)+lean.y*O.tilt*(lean.y<0?.05:.13)+(calm?0:Math.sin(time*.11)*.006);
  tgt.set(0,U.uY.value+(port?4.6:.9)*mix(.6,1,1/zoom),0);const cy=Math.sin(p)*d+tgt.y*1;cam.position.set(Math.sin(y)*Math.cos(p)*d,Math.max(cy,1.6),Math.cos(y)*Math.cos(p)*d);
  if(shake>.001&&!calm&&!WALL)cam.position.add(V(Math.sin(time*61)*shake,Math.sin(time*73+1)*shake,0));cam.lookAt(tgt);cam.updateMatrixWorld();cam.updateMatrixWorld();U.uIP.value.multiplyMatrices(cam.matrixWorld,cam.projectionMatrixInverse);if(!trans)U.uA0.value=y}
 
@@ -622,7 +624,7 @@ const DUR=calm?5:WALL?8.5:10.5;
 /* 刻を端末の時計に合わせる。北緯35度・正午に南中として、太陽の高さから決める（通信も位置情報も使わない） */
 function readClock(){clockAt=performance.now();if(!O.clock){if(toki!==1)toToki(1);return}const d=now(),r=PI/180,h=d.getHours()+d.getMinutes()/60,dec=-23.44*r*Math.cos(TAU*((d-new Date(d.getFullYear(),0,1))/864e5+10)/365),alt=Math.sin(35*r)*Math.sin(dec)+Math.cos(35*r)*Math.cos(dec)*Math.cos((h-12)*15*r),t=alt<-.10?1:h>=12&&alt<.30?0:2;if(t!==toki)toToki(t)}
 function settle(){const p=pal(sea,toki);cur.forEach((c,i)=>c.copy(p[i]));night=[.35,1,.12][toki];auro=sea==3&&toki==1?1:0;mdir.copy(MDIR[toki])}
-function step(dt){if(WALL){if(performance.now()-clockAt>20000)readClock();const real=dt;dt*=Math.pow(O.speed,.7);const k=1-Math.exp(-dt*7);lean.x+=((O.tilt?lean.tx:0)-lean.x)*k;lean.y+=((O.tilt?lean.ty:0)-lean.y)*k;
+function step(dt){if(hail){hail.t=Math.min(1,hail.t+dt/3.4);const s=Math.sqrt(hail.t);nigh=Math.pow(hail.k,1-s*s*(3-2*s));if(hail.t>=1)hail=null}if(WALL){if(performance.now()-clockAt>20000)readClock();const real=dt;dt*=Math.pow(O.speed,.7);const k=1-Math.exp(-dt*7);lean.x+=((O.tilt?lean.tx:0)-lean.x)*k;lean.y+=((O.tilt?lean.ty:0)-lean.y)*k;
   if(!O.still&&!trans){if((autoAt+=real)>O.every){autoAt=0;const n=O.stop<0?(sea+1)%4:O.stop%4;if(n!==sea)toSeason(n)}else if((fireAt-=dt*O.meteor)<0){fireAt=rr(35,80);burst(rr(.45,.8),.3)}}}
  time+=dt;const T=U.uTime;T.value=time;if(intro<1)intro=Math.min(1,intro+dt/(calm?.01:7));
  yaw+=(tyaw-yaw)*(1-Math.exp(-dt*6));pit+=(tpit-pit)*(1-Math.exp(-dt*6));zoom+=(tzoom-zoom)*(1-Math.exp(-dt*6));shake*=Math.exp(-dt*3.2);
@@ -650,10 +652,10 @@ let lm=0;cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId),n=pe
  const dx=e.clientX-p[0],dy=e.clientY-p[1];p[0]=e.clientX;p[1]=e.clientY;if(WALL&&(pts.size>1||!O.turn))return;if(pts.size>1){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);tzoom=clamp(tzoom*pinch/Math.max(d,20),.5,1.45);pinch=d;return}
  if(hold){if(hold.go){hold.x=e.clientX;hold.y=e.clientY;ringAt(hold.x,hold.y,1);return}if(Math.hypot(e.clientX-hold.x,e.clientY-hold.y)<9)return;clearTimeout(hold.id);hold=null}
  if(WALL){tyaw=clamp(tyaw-dx*.0020,-1.1,.9);tpit=clamp(tpit+dy*.0010,-.17,.62)}else{tyaw-=dx*.0052;tpit=clamp(tpit+dy*.0034,-.17,.62)}if(n-lm>130){lm=n;touch(e.clientX,e.clientY,.5)}});
-let tapAt=-1e9;const end=e=>{const tapped=WALL&&hold&&pts.size==1&&e.type==='pointerup';pts.delete(e.pointerId);release();if(!tapped)return;const n=performance.now();if(O.dbl&&n-tapAt<350){tapAt=-1e9;Ginga.go(-1)}else tapAt=n};cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+const end=e=>{pts.delete(e.pointerId);release()};cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
 cv.addEventListener('contextmenu',e=>e.preventDefault());cv.addEventListener('wheel',e=>{e.preventDefault();tzoom=clamp(tzoom*Math.exp(e.deltaY*.0011),.5,1.45)},{passive:false});
 cv.addEventListener('keydown',e=>{const k=e.key;if(k=='ArrowLeft')tyaw-=.16;else if(k=='ArrowRight')tyaw+=.16;else if(k=='ArrowUp')tpit=clamp(tpit+.07,-.17,.62);else if(k=='ArrowDown')tpit=clamp(tpit-.07,-.17,.62);else if((k==' '||k=='Enter')&&!e.repeat)burst(.9);else return;e.preventDefault()});
-for(let i=0;i<4;i++)$('s'+i).onclick=()=>toSeason(i);for(let i=0;i<3;i++)$('t'+i).onclick=()=>toToki(i);$('go').onclick=()=>toSeason((sea+1)%4);
+for(let i=0;i<4;i++)$('s'+i).onclick=()=>Ginga.go(i);for(let i=0;i<3;i++)$('t'+i).onclick=()=>toToki(i);$('go').onclick=()=>Ginga.go(-1);
 if(!WALL)addEventListener('resize',resize);cv.addEventListener('webglcontextlost',e=>{e.preventDefault();if(WALL){Ginga.pause();console.warn('ginga:context-lost');return}document.documentElement.classList.remove('on');$('msg').textContent='描画が中断されました。ページを開き直してください。'});
 
 /* ───────── 始まり ───────── */
@@ -664,11 +666,11 @@ const VIEWS={shore:[-.10,.035,1],front:[-.06,.02,.60],window:[.42,-.13,.86],air:
 let view='shore',raf=0,running=!APP,fresh=false,shown=false;
 function setView(v,quick){if(!VIEWS[v])return;view=v;[tyaw,tpit,tzoom]=VIEWS[v];if(quick)[yaw,pit,zoom]=VIEWS[v]}
 /* 電池が少ないとき: 動かさず、1枚だけ描く。季節の途中なら、着いたところまで進めてから */
-function photo(){cancelAnimationFrame(raf);running=false;hush(true);if(WALL)readClock();lean.tx=lean.ty=0;for(let i=0;i<30||(trans&&i<900);i++)step(1/30);settle();step(1/30);fr=0;camera();render();shown=true;console.info('ginga:drawn '+W+'x'+H+' still')}
+function photo(){nigh=1;hail=null;cancelAnimationFrame(raf);running=false;hush(true);if(WALL)readClock();lean.tx=lean.ty=0;for(let i=0;i<30||(trans&&i<900);i++)step(1/30);settle();step(1/30);fr=0;camera();render();shown=true;console.info('ginga:drawn '+W+'x'+H+' still')}
 window.Ginga={
- wall(o){const e=O.eco,s=O.stop,v=o.view;Object.assign(O,o);if(v&&v!==view)setView(v,true);document.documentElement.classList.toggle('text',!!O.text);volume(O.sound||0);if(WALL)readClock();if(e!==O.eco){resize();if(running)redraw()}if(O.stop!==s&&O.stop>=0)Ginga.go(O.stop)},
+ wall(o){const e=O.eco,s=O.stop,v=o.view;Object.assign(O,o);if(v&&v!==view)setView(v,true);document.documentElement.classList.toggle('text',!!O.text);volume(O.sound||0);if(WALL)readClock();if(e!==O.eco){resize();if(running)redraw()}if(O.stop!==s&&O.stop>=0)toSeason(O.stop%4)},
  tilt(x,y){lean.tx=clamp(x,-1,1);lean.ty=clamp(y,-1,1)},view:setView,
- go(i){toSeason(i<0?((next!==null?next:sea)+1)%4:i%4);if(O.still&&shown)photo()},depart(i){Ginga.go(i)},next(){Ginga.go(-1)},
+ greet,go(i){if(trans)return;toSeason(i<0?(sea+1)%4:i%4);if(O.still&&shown)photo()},depart(i){Ginga.go(i)},next(){Ginga.go(-1)},
  pause(){hush(true);running=shown=false;cancelAnimationFrame(raf)},
  resume(){if(O.still)return photo();hush(false);if(!running){if(!shown&&!fr)settle();running=true;fresh=APP;last=performance.now();ms=cn=0;raf=requestAnimationFrame(loop)}},
  seek(s,live){settle();for(let i=0;i<s*30;i++)step(1/30);fr=0;camera();render()},info:()=>({sea,toki,W,H,LEVEL,qual,tri:R.info.render})};

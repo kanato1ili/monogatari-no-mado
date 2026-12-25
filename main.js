@@ -10,7 +10,7 @@
   const LV = [[.32, 9000, 0, .36, 0, 90, 30], [.50, 12000, 0, .40, 0, 90, 30], [.42, 11000, 2, .36, 1, 90, 60], [.58, 15000, 2, .38, 1, 90, 60], [.78, 20000, 2, .40, 1, 110, 60], [1.0, 24000, 2, .42, 1, 110, 60], [1.3, 30000, 2, .45, 1, 140, 60], [1.7, 36000, 4, .45, 0, 180, 60], [2.2, 46000, 4, .45, 0, 260, 60], [2.9, 56000, 4, .5, 0, 260, 60]];
   const LEVEL = clamp0(parseInt((location.search.match(/q=(\d+)/) || [])[1] || 5, 10)), Q = WALL ? (([px, np, aa, rs, alt, st, fps]) => ({ px: px * 1e6, np, aa, rs, alt, st, fps }))(LV[LEVEL - 1]) : null;
   function clamp0(x) { return Math.min(10, Math.max(1, x)); }
-  const O = { tilt: 0, clock: false, eco: false, still: false, shade: 0, shadeAt: 0, now: 0, dbl: true, turn: true, stop: -1, every: 75, bright: 1, speed: 1, meteor: 1, fps: Q ? Q.fps : 60 };   // 壁紙の設定(Ginga.wall で変わる)
+  const O = { tilt: 0, clock: false, eco: false, still: false, shade: 0, shadeAt: 0, now: 0, turn: true, stop: -1, every: 75, bright: 1, speed: 1, meteor: 1, fps: Q ? Q.fps : 60 };   // 壁紙の設定(Ginga.wall で変わる)
   const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const LITE = WALL && LEVEL < 9, SMALL = WALL ? LEVEL < 10 : Math.min(innerWidth, innerHeight) < 620;
   if (WALL) document.documentElement.classList.add('wall');
@@ -209,7 +209,7 @@
   };
 
   /* ── 操作 ── */
-  const ptr = { x: 0, y: 0, s: 0, ts: 0 }, down = new Map(); let moved = 0, multi = false, lastTap = -1e9, pinch = 0, ripN = 0, ripT = -99, lastTouch = 0; const ray = new T.Raycaster(), nd = new T.Vector2();
+  const ptr = { x: 0, y: 0, s: 0, ts: 0 }, down = new Map(); let moved = 0, multi = false, pinch = 0, ripN = 0, ripT = -99, lastTouch = 0; const ray = new T.Raycaster(), nd = new T.Vector2();
   const ndc = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2]; };
   const ground = (x, y) => { ray.setFromCamera(nd.set(x, y), cam); const d = ray.ray.direction, o = ray.ray.origin; return d.y < -.004 ? o.clone().addScaledVector(d, -o.y / d.y) : null; };
   function ripple(x, z, a) { ripT = U.uT.value; U.uRip.value[ripN++ % 10].set(x, z, U.uT.value, a); }
@@ -238,7 +238,7 @@
     if (WALL && multi) return; if (down.size === 2) { const [a, b] = [...down.values()], d = Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)); if (pinch) c.tr = clamp(c.tr * pinch / d, 7, 42); pinch = d; return; }
     if (WALL && !O.turn) return; const k = WALL ? .0014 : .0036; if (c.view === 'window') { c.tyaw = clamp(c.tyaw + dx * k * .5, -.42, .42); c.tpit = clamp(c.tpit + dy * k * .4, .08, .5); } else { c.taz = clamp(c.taz - dx * k, -.75, 1.25); c.tel = clamp(c.tel + dy * k * .6, -.25, .8); }
   });
-  const up = e => { if (down.delete(e.pointerId) && e.type === 'pointerup' && moved < 9 && !multi) { tap(...ndc(e)); const n = performance.now(); if (WALL && O.dbl && n - lastTap < 350) { lastTap = -1e9; depart(cur + 1); if (O.still && shown) photo(); } else lastTap = n; } pinch = 0; if (e.pointerType !== 'mouse') ptr.ts = 0; };
+  const up = e => { if (down.delete(e.pointerId) && e.type === 'pointerup' && moved < 9 && !multi) { tap(...ndc(e)); } pinch = 0; if (e.pointerType !== 'mouse') ptr.ts = 0; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { ptr.ts = 0; });
   cv.addEventListener('wheel', e => { e.preventDefault(); if (c.view !== 'window') c.tr = clamp(c.tr * Math.exp(e.deltaY * .0009), 7, 42); }, { passive: false });
 
@@ -268,7 +268,11 @@
   /* ── 毎フレーム ── */
   const PAL = [['uZen', 'zen'], ['uHor', 'hor'], ['uNA', 'a'], ['uNB', 'b'], ['uKey', 'key']]; let fs = 1, last = 0, frames = 0, acc = 0, drops = 0, dist = 0, metAt = 5, autoAt = 0, running = true; const cen = new T.Vector3(), tmp = new T.Vector3(), camL = U.uCamL.value;
   const placeOf = (i, v) => { const s = ST[i], y = s.y > 0 ? s.y * lerp(.93, 1, fs) : s.y; return v.set(cen.x, y, cen.z, s.k * fs); };
+  /* あいさつ: 画面をつけたら景色へ入っていき、折りたたみを開いたら引いて広がる */
+  let nigh = 1, hail = null;
+  const greet = kind => { const k = { wake: .85, open: 1.28, close: .85 }[kind]; if (k && running && !O.still && !CALM && !trip) { nigh = k; hail = { k, t: 0 }; } };
   function step(dt) {
+    if (hail) { hail.t = Math.min(1, hail.t + dt / 3.4); nigh = Math.pow(hail.k, 1 - ss(0, 1, Math.sqrt(hail.t))); if (hail.t >= 1) hail = null; }
     const t = U.uT.value += dt; let k = 0;
     if (trip) { trip.t += dt / DUR; k = Math.min(1, trip.t); }
     const bell = Math.sin(Math.PI * k) ** 2, spd = lerp(2.2 * O.speed, CALM ? 5 : 24, bell); U.uSpeed.value = spd; Sound.speed(spd);
@@ -279,7 +283,7 @@
     U.uMix.value = ss(.04, .9, k) * .35 + clamp((k - .04) / .86, 0, 1) * .65; U.uInt.value = lerp(ST[cur].int, ST[nxt].int, pk);
     figLines.forEach((f, i) => { f.un.uInt.value = ST[i].int * 1.35; if (i === cur) { f.l.visible = k < .3; f.un.uReveal.value = trip ? 1 - ss(0, .28, k) : Math.min(1, f.un.uReveal.value + dt / (CALM ? .5 : 3)); } else if (i === nxt && trip) f.un.uReveal.value = clamp((k - .66) / .34, 0, .998); else f.l.visible = false; });
     U.uHole.value = (cur === HOLE ? 1 - ss(.05, .4, k) : 0) + (nxt === HOLE && trip ? ss(.6, 1, k) : 0);
-    mFin.uniforms.uFlash.value = CALM ? 0 : Math.exp(-(((k - .8) * 9) ** 2)) * (trip ? 1 : 0);
+    mFin.uniforms.uFlash.value = CALM ? 0 : Math.exp(-(((k - .8) * 9) ** 2)) * (trip ? c.view === 'window' ? .12 : 1 : 0);   // 車窓では、車内まで白く光らせない
     if (trip && k >= 1) { cur = nxt; setSide(0, cur); trip = null; U.uMix.value = 0; figLines[cur].un.uReveal.value = 1; figLines[cur].l.visible = true; }
     U.uMA.value = cur; U.uMB.value = nxt;
 
@@ -288,12 +292,12 @@
     if (intro.t < 1) intro.t = Math.min(1, intro.t + dt / 5); const io = 1 - (1 - intro.t) ** 3, drift = CALM ? 0 : 1, tk = 1 - Math.exp(-dt * 7), kx = (til.x += ((O.tilt ? til.tx : 0) - til.x) * tk) * O.tilt, ky = (til.y += ((O.tilt ? til.ty : 0) - til.y) * tk) * O.tilt;
     c.az += (c.taz - c.az) * E; c.el += (c.tel - c.el) * E; c.r += (c.tr - c.r) * E; c.yaw += (c.tyaw - c.yaw) * E; c.pit += (c.tpit - c.pit) * E;
     const inW = c.view === 'window'; frame.visible = inW; train.forEach((v, i) => { v.g.visible = !(inW && i > 0); });
-    const V = VIEWS[c.view]; let fov = V.fov + tall * (inW ? 14 : 13) + bell * (CALM ? 0 : 9);
+    const V = VIEWS[c.view]; let fov = V.fov + tall * (inW ? 14 : 13) + bell * (CALM || inW ? 0 : 9); if (inW) fov /= Math.sqrt(nigh);
     if (inW) {
       const q = path(-5.4); pos.set(q[0] + kx * .16, q[1] + ky * .07 + 1.86 + .006 * Math.sin(dist * 3.9) * drift, q[2] + .1); const yw = c.yaw + .02 * Math.sin(t * .2) * drift + kx * .10; look.set(pos.x - Math.sin(yw) * Math.cos(c.pit), pos.y + Math.sin(c.pit), pos.z - Math.cos(yw) * Math.cos(c.pit));
       frame.position.set(pos.x - kx * .16, pos.y - ky * .07 + .27, pos.z - 1.08); U.uHalf.value = Math.min(.74, Math.tan(fov * Math.PI / 360) * asp * 1.08 * .86);
     } else {
-      E && c.t.lerp(tmp.set(V.t[0] + tall * (c.view === 'shore' ? 2.6 : 0), V.t[1] + tall * 1.2, V.t[2]), E); const az = c.az + (.05 * Math.sin(t * .11) + (WALL ? 0 : ptr.s * ptr.x * -.02)) * drift - (1 - io) * .55 + kx * .30, el = c.el + .012 * Math.sin(t * .17) * drift + (1 - io) * .28 + ky * (ky < 0 ? .035 : .13), r = c.r * (1 + tall * .12) + (1 - io) * 16;
+      E && c.t.lerp(tmp.set(V.t[0] + tall * (c.view === 'shore' ? 2.6 : 0), V.t[1] + tall * 1.2, V.t[2]), E); const az = c.az + (.05 * Math.sin(t * .11) + (WALL ? 0 : ptr.s * ptr.x * -.02)) * drift - (1 - io) * .55 + kx * .30, el = c.el + .012 * Math.sin(t * .17) * drift + (1 - io) * .28 + ky * (ky < 0 ? .035 : .13), r = (c.r / nigh) * (1 + tall * .12) + (1 - io) * 16;
       pos.set(c.t.x + r * Math.sin(az) * Math.cos(el), Math.max(.95, c.t.y + r * Math.sin(el)) + U.uLift.value * .35, c.t.z + r * Math.cos(az) * Math.cos(el)); look.copy(c.t); look.y += U.uLift.value * .5;
     }
     cam.position.copy(pos); cam.fov += (fov - cam.fov) * (inW ? 1 : E); cam.lookAt(look); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
@@ -359,6 +363,7 @@
   }
   // 電池が少ないとき: 動かさず、1枚だけ描く。まだ始まったばかりか、行き先が変わっていたら、着いたところまで進めてから
   function photo() {
+    nigh = 1; hail = null;
     cancelAnimationFrame(raf); running = false; Sound.hold(true); readClock(); til.tx = til.ty = 0;
     for (let i = want >= 0 || trip || U.uT.value < 6 ? 480 : 30; i--;) step(1 / 30);
     draw(true); shown = true; console.info('ginga:drawn ' + W + 'x' + H + ' still');
@@ -366,7 +371,7 @@
   // 電池が減ってきたとき: 画質の上限を下げる(コマ数は変えない)
   function thrift(on) { least = on ? 3 : 0; const n = on ? Math.max(si, least) : 0; if (n !== si) { si = n; scaleQ = SC[si]; calmT = 0; raised = false; resize(); if (running) draw(); } }
   // アプリ(壁紙)や点検から呼ぶ入口
-  window.Ginga = { wall(o) { const s = O.stop; Object.assign(O, o); if (VIEWS[o.view] && o.view !== c.view) setView(o.view, true); document.documentElement.classList.toggle('text', !!O.text); Sound.set(O.sound || 0); mFin.uniforms.uShade.value.set(O.shade, O.shadeAt); if (WALL) { readClock(); thrift(O.eco); } if (O.stop !== s) want = O.stop; }, tilt(x, y) { til.tx = clamp(x, -1, 1); til.ty = clamp(y, -1, 1); }, tap, hover, depart, go(i) { want = i < 0 ? ((trip ? nxt : cur) + 1) % 6 : i; if (O.still && shown) photo(); }, view: setView, next: () => depart(cur + 1), pause() { Sound.hold(true); running = shown = false; cancelAnimationFrame(raf); }, resume() { if (O.still) return photo(); Sound.hold(false); if (!running) { running = true; fresh = APP; stale = true; began = last = performance.now(); raf = requestAnimationFrame(loop); } }, seek(s, live) { for (let i = 0; i < s * 30; i++) step(1 / 30); draw(!live); }, info: () => ({ sky, uDay: U.uDay.value, cur, drops, W, H, LEVEL, lean: !!LEAN, si, tri: gl.info.render }) };
+  window.Ginga = { wall(o) { const s = O.stop; Object.assign(O, o); if (VIEWS[o.view] && o.view !== c.view) setView(o.view, true); document.documentElement.classList.toggle('text', !!O.text); Sound.set(O.sound || 0); mFin.uniforms.uShade.value.set(O.shade, O.shadeAt); if (WALL) { readClock(); thrift(O.eco); } if (O.stop !== s) want = O.stop; }, tilt(x, y) { til.tx = clamp(x, -1, 1); til.ty = clamp(y, -1, 1); }, tap, hover, depart, greet, go(i) { if (trip || i < 0 && want >= 0) return; want = i < 0 ? (cur + 1) % 6 : i; if (O.still && shown) photo(); }, view: setView, next: () => depart(cur + 1), pause() { Sound.hold(true); running = shown = false; cancelAnimationFrame(raf); }, resume() { if (O.still) return photo(); Sound.hold(false); if (!running) { running = true; fresh = APP; stale = true; began = last = performance.now(); raf = requestAnimationFrame(loop); } }, seek(s, live) { for (let i = 0; i < s * 30; i++) step(1 / 30); draw(!live); }, info: () => ({ sky, uDay: U.uDay.value, cur, drops, W, H, LEVEL, lean: !!LEAN, si, tri: gl.info.render }) };
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); Ginga.pause(); if (WALL) { console.warn('ginga:context-lost'); return; } $('fail').textContent = '描画が中断されました。ページを読み込み直すと再開します。'; $('fail').hidden = false; });
   if (WALL) setView('shore', true);
   // アプリの中では、画面に出ていると分かる(resume が呼ばれる)まで描き始めない

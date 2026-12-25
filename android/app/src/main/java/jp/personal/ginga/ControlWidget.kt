@@ -23,11 +23,23 @@ enum class Panel(val provider: Class<out ControlWidget>, val layout: Int, val la
     CLOCK(ClockWidget::class.java, R.layout.widget_clock, "時計つき", 200f, 80f),
     STORY(StoryWidget::class.java, R.layout.widget_story, "前後の物語", 110f, 40f),
     GO(GoWidget::class.java, R.layout.widget_go, "出発だけ", 40f, 40f),
+    FULL(FullWidget::class.java, R.layout.widget_full, "全部入り", 200f, 140f),
+    SCENE(SceneWidget::class.java, R.layout.widget_scene, "場面と視点", 160f, 48f),
+    DATE(DateWidget::class.java, R.layout.widget_date, "日付と時刻", 100f, 40f);
+
+    /** その部品がある種類か（無い部品へ書き込むと、ホームで操作盤ごと表示されなくなる） */
+    val hasGo get() = this == CONTROL || this == CLOCK || this == GO || this == FULL
+    val hasStory get() = this == CONTROL || this == CLOCK || this == STORY || this == FULL
+    val hasTime get() = this == CLOCK || this == FULL || this == DATE
+    val hasScenes get() = this == CONTROL || this == FULL || this == SCENE
 }
 
 class ClockWidget : ControlWidget() { override val kind get() = Panel.CLOCK }
 class StoryWidget : ControlWidget() { override val kind get() = Panel.STORY }
 class GoWidget : ControlWidget() { override val kind get() = Panel.GO }
+class FullWidget : ControlWidget() { override val kind get() = Panel.FULL }
+class SceneWidget : ControlWidget() { override val kind get() = Panel.SCENE }
+class DateWidget : ControlWidget() { override val kind get() = Panel.DATE }
 
 /** ホームに置く操作盤。絵柄は選んでいる作品に合わせて変わる。押すと、動いている壁紙へ出発や視点の切り替えを伝える */
 open class ControlWidget : AppWidgetProvider() {
@@ -118,20 +130,20 @@ open class ControlWidget : AppWidgetProvider() {
                     PendingIntent.getBroadcast(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
                 )
             }
-            if (kind != Panel.STORY) {
+            if (kind.hasGo) {
                 setContentDescription(R.id.go, k.go)
                 bind(R.id.go, GO, NEXT)
             }
-            if (kind != Panel.GO) {
+            if (kind.hasStory) {
                 bind(R.id.story_prev, STORY, -1)
                 bind(R.id.story_next, STORY, 1)
             }
-            if (kind == Panel.CLOCK) {
+            if (kind.hasTime) {
                 setTextColor(if (side == 0) R.id.time0 else R.id.time1, k.line or (0xFF shl 24))
                 setTextColor(if (side == 0) R.id.date0 else R.id.date1, k.lamp or (0xFF shl 24))
                 setOnClickPendingIntent(R.id.open, PendingIntent.getActivity(c, R.id.open, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
-            if (kind == Panel.CONTROL) {
+            if (kind.hasScenes) {
                 // 場面の数だけ押しどころを残す（残りは詰めて、絵の印と位置を合わせる）
                 STOPS.forEachIndexed { n, id ->
                     setViewVisibility(id, if (n < k.stops.size) View.VISIBLE else View.GONE)

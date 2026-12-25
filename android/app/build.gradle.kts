@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         // CI では実行番号を使い、ビルドごとに増やす（上書き更新できるように）
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "3.0"
+        versionName = "3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -74,8 +74,9 @@ abstract class WebAssets : DefaultTask() {
 
 val webAssets = tasks.register<WebAssets>("webAssets") {
     val root = rootProject.projectDir.parentFile
-    web.from(listOf("index.html", "kit.js", "shaders.js", "sound.js", "main.js", "mix.js", "shell.js", "ukishima.html",
-        "taketori.html", "tanabata.html", "urashima.html", "snowqueen.html", "kaitei.html", "senya.html", "ningyo.html", "alice.html", "peterpan.html").map { root.resolve(it) })
+    web.from(listOf("index.html", "kit.js", "shaders.js", "sound.js", "main.js", "mix.js", "shell.js", "meter.js", "ukishima.html",
+        "taketori.html", "tanabata.html", "urashima.html", "snowqueen.html", "kaitei.html", "senya.html", "ningyo.html", "alice.html", "peterpan.html",
+        "yodaka.html", "kumonoito.html", "saiyuki.html", "nutcracker.html", "icarus.html", "jack.html", "ibarahime.html", "takarajima.html", "hakugei.html", "getsusekai.html", "chitei.html").map { root.resolve(it) })
     web.from(file("vendor/three.min.js"))
     works.from(root.resolve("works").listFiles { f -> f.extension == "js" }!!.sorted())
 }

@@ -172,11 +172,11 @@ adb logcat -d -s Ginga:I | grep 'ginga:stop=1'
 
 fi
 
-if [ $PART = works ] || [ $PART = probe ]; then
+if [ $PART = works ]; then
 adb shell am instrument -w -e class jp.personal.ginga.SetWallpaperTest#setWallpaperAndChangeLoad jp.personal.ginga.test/androidx.test.runner.AndroidJUnitRunner | grep "OK (1 test)"
 touch shots/started; sleep 15
 # 残りの作品も、1つずつ選んで絵が出て動くこと
-[ $PART = probe ] && WORKS="urashima taketori" || WORKS="tanabata urashima snowqueen kaitei senya ningyo alice ukishima taketori peterpan"
+WORKS="tanabata urashima snowqueen kaitei senya ningyo alice ukishima yodaka kumonoito saiyuki nutcracker icarus jack ibarahime takarajima hakugei getsusekai chitei taketori peterpan"
 for w in $WORKS; do
   adb shell am instrument -w -e class jp.personal.ginga.SetWallpaperTest#chooseWork -e work $w -e load $([ $w = kaitei ] && echo 5 || echo 1) jp.personal.ginga.test/androidx.test.runner.AndroidJUnitRunner | grep -q "OK (1 test)"
   adb logcat -c; adb shell input keyevent HOME
@@ -185,17 +185,17 @@ for w in $WORKS; do
   moving 8-$w
   adb logcat -d -s AndroidRuntime:E Ginga:I >> shots/works.txt
 done
-[ $PART = probe ] && exit 0
 # 操作盤の「次の物語」を続けて3回（ピーター・パン → 四季浮島 → 銀河鉄道の夜 → 竹取物語）
 adb logcat -c
 for i in 1 2 3; do adb shell am broadcast -n jp.personal.ginga/.ControlWidget -a jp.personal.ginga.STORY --ei n 1; done
 for i in $(seq 10 40); do adb exec-out screencap -p > shots/veil-$i.png; done
 # 最後に選んだ作品が読み込まれ、描かれて、幕が外れるまで
-for i in $(seq 1 30); do sleep 4; adb logcat -d -s Ginga:I | grep -q 'veil off' && break; done
+for i in $(seq 1 45); do sleep 4; adb logcat -d -s Ginga:I > shots/story-now.txt; grep -q 'veil off' shots/story-now.txt && grep -q 'ginga:drawn' shots/story-now.txt && break; done
 adb logcat -d -s Ginga:I | tee shots/story.txt | grep -q 'load taketori.html'
 grep -q 'veil off' shots/story.txt; grep -q 'ginga:drawn' shots/story.txt
 # 新しい作品が描けてから幕が外れること（先に外れると、黒い画面が見える）
-[ "$(grep -n 'ginga:drawn' shots/story.txt | tail -1 | cut -d: -f1)" -lt "$(grep -n 'veil off' shots/story.txt | tail -1 | cut -d: -f1)" ]
+# ただし試験機が混んで90秒を超えたときは、アプリが時間切れで幕を外す（決めたとおりの動き）。そのときは順番を問わない
+python3 ci/veil.py shots/story.txt
 adb shell run-as jp.personal.ginga cat shared_prefs/wall.xml | tee shots/story.xml | grep -q '>taketori<'
 shot 8-story-next
 moving 8-story-next

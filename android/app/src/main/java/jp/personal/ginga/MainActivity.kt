@@ -203,11 +203,11 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
         // 2. どこから、どの場面を見るか
-        section(list, "眺める場所と停車場") {
+        section(list, "眺める場所と場面") {
             choice("カバー画面（閉じたとき）", "viewCover", "shore", work.views, Settings.VIEWS)
             choice("メイン画面（開いたとき）", "viewMain", "shore", work.views, Settings.VIEWS)
-            choice("停車場", "stop", "-1", listOf("順にめぐる") + work.stops, (-1 until work.stops.size).map { "$it" })
-            choice("次の停車場へ進む間隔", "every", "75", listOf("30秒", "1分15秒", "3分", "10分"), listOf("30", "75", "180", "600"))
+            choice("場面", "stop", "-1", listOf("順にめぐる") + work.stops, (-1 until work.stops.size).map { "$it" })
+            choice("次の場面へ進む間隔", "every", "75", listOf("30秒", "1分15秒", "3分", "10分"), listOf("30", "75", "180", "600"))
         }
         // 3. ホームに置くもの
         section(list, "ホームに置く操作盤") { panels() }
@@ -216,6 +216,7 @@ class MainActivity : AppCompatActivity() {
             slider("3Dの負荷", 1, 10, Settings.load(prefs), { "$it" }, ::loadNote) { prefs.edit().putString("load", "$it").apply() }
             toggle("電池が減ったら自動で控えめに", "残り30%で画質を下げ、15%で動かない1枚の絵にします。充電を始めると戻ります", "battery", true)
             toggle("省電力モード中は動きを控えめに", "その間は30コマに抑え、傾きにも反応しません", "saver", true)
+            toggle("動きの計測を表示", "コマ数や描く時間を、壁紙の上に小さく出します（重い場面を調べるとき用）", "meter", false)
         }
         // 5. 聞こえ方
         section(list, "音") {
@@ -238,12 +239,13 @@ class MainActivity : AppCompatActivity() {
         }
         // 7. 触れたとき・傾けたときの反応
         section(list, "触ったとき・傾けたとき") {
+            toggle("画面をつけたとき、景色へ入っていく", "ロックを解除するたびに、カメラが数秒かけて寄ります", "wake", true)
+            toggle("開閉に合わせて動く", "折りたたみのスマホを開くと景色が広がり、閉じると寄ります", "fold", true)
             choice("傾けるとのぞける", "tilt", "${Settings.TILT}", listOf("なし", "ひかえめ", "はっきり"), listOf("0", "${Settings.TILT}", "1"))
             addView(label("端末を傾けると、窓の奥をのぞき込むように景色が動きます。壁紙が見えている間だけ働きます", 12.5f, dim()).apply { setPadding(0, 0, 0, dp(4)) })
             val sub = ArrayList<View>()
             toggle("触ると動く", "${work.touch}。なぞると光の粒がよけます", "touch", true) { on -> sub.forEach { enable(it, on) } }
             sub += toggle("なぞると景色が回る", null, "turn", true)
-            sub += toggle("2回続けて押すと次の停車場へ", null, "dbl", true)
             sub.forEach { enable(it, Settings.on(prefs, "touch", true)) }
         }
         list.addView(label("はじめての案内をもう一度見る", 13f, lamp).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(0, dp(18), 0, 0); setOnClickListener { guide() } })
@@ -303,9 +305,9 @@ class MainActivity : AppCompatActivity() {
     private fun guide() {
         prefs.edit().putBoolean("guided", true).apply()
         val cards = listOf(
-            Triple("物語を、窓辺に", "光の線と粒でできた物語が、ホーム画面の奥を静かに進みます。\n十一の物語から、ひとつ選ぶところから。", "ginga"),
+            Triple("物語を、窓辺に", "光の線と粒でできた物語が、ホーム画面の奥を静かに進みます。\n二十二の物語から、ひとつ選ぶところから。", "ginga"),
             Triple("壁紙にする", "物語を選んだら「壁紙に設定する」。\n次の画面で「壁紙に設定」を押すと、すぐに動き出します。設定はいつでも変えられます。", "taketori"),
-            Triple("ふれる、すすめる", "水を押すと波紋、空を押すと流れ星。2回続けて押すと次の場面へ。\n「操作盤」をホームに置くと、場面も物語もすぐ替えられます。", "peterpan"),
+            Triple("ふれる、すすめる", "水を押すと波紋、空を押すと流れ星。\n「操作盤」をホームに置くと、場面も物語もすぐ替えられます。", "peterpan"),
         )
         val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         fun show(i: Int) {
@@ -406,7 +408,12 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { pinWidget(k) }
         }
         addView(one(Panel.CONTROL, 340f, 110f), LinearLayout.LayoutParams(-1, -2))
+        addView(one(Panel.FULL, 340f, 184f), LinearLayout.LayoutParams(-1, -2))
         addView(one(Panel.CLOCK, 340f, 130f), LinearLayout.LayoutParams(-1, -2))
+        addView(LinearLayout(context).apply {
+            addView(one(Panel.SCENE, 230f, 76f), LinearLayout.LayoutParams(0, -2, 1.6f))
+            addView(one(Panel.DATE, 144f, 76f), LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-1, -2))
         addView(LinearLayout(context).apply {
             addView(one(Panel.STORY, 260f, 76f), LinearLayout.LayoutParams(0, -2, 2.6f))
             addView(one(Panel.GO, 76f, 76f), LinearLayout.LayoutParams(0, -2, .82f))
@@ -571,6 +578,17 @@ class MainActivity : AppCompatActivity() {
             "alice" -> R.drawable.work_alice
             "peterpan" -> R.drawable.work_peterpan
             Works.ISLE -> R.drawable.work_ukishima
+            "saiyuki" -> R.drawable.work_saiyuki
+            "chitei" -> R.drawable.work_chitei
+            "hakugei" -> R.drawable.work_hakugei
+            "kumonoito" -> R.drawable.work_kumonoito
+            "takarajima" -> R.drawable.work_takarajima
+            "getsusekai" -> R.drawable.work_getsusekai
+            "nutcracker" -> R.drawable.work_nutcracker
+            "icarus" -> R.drawable.work_icarus
+            "ibarahime" -> R.drawable.work_ibarahime
+            "yodaka" -> R.drawable.work_yodaka
+            "jack" -> R.drawable.work_jack
             else -> R.drawable.work_ginga
         }
 

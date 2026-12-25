@@ -107,6 +107,13 @@ object Settings {
     fun apply(p: SharedPreferences, s: Preset) = p.edit().putString("load", "${s.load}").putString("tilt", s.tilt).putString("meteor", s.meteor).putBoolean("battery", s.battery).putBoolean("saver", true).apply()
 
     /** 電池の残りに合わせた動かし方。NORMAL=そのまま、THRIFT=画質を下げる、STILL=1枚だけ描いて止める */
+    /** 壁紙が見えたときの演出。was は前に見えていた画面がカバーだったか（初めてなら null）、woke は画面を消してから解除した直後か */
+    fun greet(was: Boolean?, now: Boolean, woke: Boolean, wake: Boolean, fold: Boolean) = when {
+        fold && was != null && was != now -> if (now) "close" else "open"
+        wake && woke -> "wake"
+        else -> null
+    }
+
     enum class Power { NORMAL, THRIFT, STILL }
 
     fun power(auto: Boolean, percent: Int, charging: Boolean) = when {
@@ -135,7 +142,7 @@ object Settings {
             .put("still", power == Power.STILL)
             .put("text", on(p, "text", false))
             .put("turn", on(p, "turn", true))
-            .put("dbl", on(p, "dbl", true))
+            .put("meter", on(p, "meter", false))
             .put("sound", if (sound) p.getInt("volume", 50) / 100.0 else 0.0)
             .toString()
     }

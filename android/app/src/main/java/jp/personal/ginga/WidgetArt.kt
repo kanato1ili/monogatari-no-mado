@@ -15,6 +15,8 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.os.Build
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -29,6 +31,8 @@ object WidgetArt {
     const val GO_DP = 88f
     private const val TOP = 0.46f
     private const val MID = 0.73f
+    private const val SCENE_TOP = 0.62f   // 場面と視点だけの操作盤（widget_scene.xml）
+    private const val CLOCK = 0.4f        // 全部入りの時計の高さ（widget_full.xml）
     private const val MAX_PIXELS = 1_200_000f
     private const val TAU = (2 * PI).toFloat()
     private const val NIGHT = 0x040814
@@ -47,27 +51,55 @@ object WidgetArt {
         val bmp = Bitmap.createBitmap((wDp * d).toInt(), (hDp * d).toInt(), Bitmap.Config.ARGB_8888)
         val g = Canvas(bmp).apply { scale(d, d) }
         val here = at.coerceIn(0, k.stops.size - 1)
-        val pen = when (kind) {
-            Panel.CONTROL -> (wDp - GO_DP).let { l -> Pen(g, font(c), k, wDp, hDp, here, l, hDp * TOP * .36f, minOf(15f, l / 6 / 3.75f, hDp * .125f), minOf(l / 6 * .15f, hDp * .056f, 9f)) }
-            Panel.CLOCK -> (wDp - GO_DP).let { l -> Pen(g, font(c), k, wDp, hDp, here, l, hDp * .635f, minOf(16f, hDp * .125f), minOf(l / 6 * .14f, hDp * .046f, 8f)) }
-            else -> Pen(g, font(c), k, wDp, hDp, here, wDp, hDp * .28f, minOf(20f, hDp * .25f), minOf(wDp / 6 * .13f, hDp * .085f, 8f))
+        val f = font(c)
+        when (kind) {
+            Panel.CONTROL -> panel(g, f, k, wDp, hDp, here, view)
+            Panel.FULL -> { // 上に時計、下に操作盤をそのまま
+                val top = hDp * CLOCK
+                shade(g, f, k, wDp, hDp)
+                if (sample) clock(g, f, k, wDp, top)
+                g.translate(0f, top)
+                panel(g, f, k, wDp, hDp - top, here, view, shade = false)
+            }
+            Panel.SCENE -> panel(g, f, k, wDp, hDp, here, view, buttons = false)
+            Panel.DATE -> {
+                shade(g, f, k, wDp, hDp)
+                if (sample) clock(g, f, k, wDp, hDp)
+            }
+            Panel.CLOCK -> (wDp - GO_DP).let { l -> Pen(g, f, k, wDp, hDp, here, l, hDp * .635f, minOf(16f, hDp * .125f), minOf(l / 6 * .14f, hDp * .046f, 8f)).small(kind, sample) }
+            else -> Pen(g, f, k, wDp, hDp, here, wDp, hDp * .28f, minOf(20f, hDp * .25f), minOf(wDp / 6 * .13f, hDp * .085f, 8f)).small(kind, sample)
         }
-        if (kind != Panel.CONTROL) return bmp.also { pen.small(kind, sample) }
-        pen.run {
-            // 縁の見えない淡い影。どんな景色の上でも文字が読めるように
-            glow(wDp / 2, hDp / 2, wDp / 2, hDp / 2, NIGHT, 120)
+        return bmp
+    }
+
+    /** 縁の見えない淡い影。どんな景色の上でも文字が読めるように */
+    private fun shade(g: Canvas, f: Typeface, k: Work, w: Float, h: Float) = Pen(g, f, k, w, h, 0, w, h / 2, 12f, 6f).glow(w / 2, h / 2, w / 2, h / 2, NIGHT, 120)
+
+    /** 見本に描く時刻と日付（本物は端末が描く） */
+    private fun clock(g: Canvas, f: Typeface, k: Work, w: Float, h: Float) = Pen(g, f, k, w, h, 0, w, h / 2, 12f, 6f).run {
+        write("21:08", w / 2, h * .37f, minOf(h * .52f, w * .24f), 0xFFFFFF)
+        write("12月25日 金曜日", w / 2, h * .82f, minOf(h * .19f, w * .085f), k.lamp)
+    }
+
+    /** 場面・視点・物語・出発の操作盤。buttons=false なら場面と視点だけで、幅も高さも使い切る */
+    private fun panel(g: Canvas, f: Typeface, k: Work, w: Float, h: Float, here: Int, view: Int, buttons: Boolean = true, shade: Boolean = true) {
+        val l = if (buttons) w - GO_DP else w
+        val top = if (buttons) TOP else SCENE_TOP
+        val mid = if (buttons) MID else 1f
+        Pen(g, f, k, w, h, here, l, h * top * .36f, minOf(15f, l / 6 / 3.75f, h * top * .272f), minOf(l / 6 * .15f, h * top * .122f, 9f)).run {
+            if (shade) glow(w / 2, h / 2, w / 2, h / 2, NIGHT, 120)
             road()
-            k.short.forEachIndexed { i, s -> write(s, x(i), hDp * TOP * .76f, size, if (i == here) k.lamp else k.line) }
+            k.short.forEachIndexed { i, s -> write(s, x(i), h * top * .76f, size, if (i == here) k.lamp else k.line) }
             val vs = left / k.views.size
-            val vy = hDp * (TOP + (MID - TOP) * .48f)
+            val vy = h * (top + (mid - top) * .48f)
             k.views.forEachIndexed { i, s ->
                 write(s, vs * (i + .5f), vy, minOf(size * .94f, vs * .8f / s.length), if (i == view) k.lamp else dim(k.line))
                 if (i > 0) glow(vs * i, vy, 2.2f, 2.2f, k.line, 130)
             }
-            story(hDp * (MID + (1 - MID) * .46f), minOf(13f, hDp * .112f))
-            go(wDp - GO_DP / 2, hDp / 2, minOf(GO_DP * .37f, hDp * .36f))
+            if (!buttons) return@run
+            story(h * (mid + (1 - mid) * .46f), minOf(13f, h * .112f))
+            go(w - GO_DP / 2, h / 2, minOf(GO_DP * .37f, h * .36f))
         }
-        return bmp
     }
 
     private fun dim(rgb: Int) = Color.rgb((rgb shr 16 and 255) * 84 / 100, (rgb shr 8 and 255) * 86 / 100, (rgb and 255) * 92 / 100)
@@ -213,6 +245,99 @@ object WidgetArt {
             }
         }
 
+        /** 翼をひろげた夜鷹 */
+        private fun bird(x: Float, y: Float, r: Float) = Path().apply {
+            moveTo(x - r, y - r * .34f)
+            quadTo(x - r * .45f, y - r * .46f, x - r * .1f, y - r * .1f)
+            lineTo(x, y - r * .28f)
+            lineTo(x + r * .1f, y - r * .1f)
+            quadTo(x + r * .45f, y - r * .46f, x + r, y - r * .34f)
+            quadTo(x + r * .4f, y - r * .06f, x + r * .13f, y + r * .18f)
+            lineTo(x + r * .18f, y + r * .56f)
+            lineTo(x - r * .18f, y + r * .56f)
+            lineTo(x - r * .13f, y + r * .18f)
+            quadTo(x - r * .4f, y - r * .06f, x - r, y - r * .34f)
+            close()
+        }
+
+        /** 糸に下がる露 */
+        private fun drop(x: Float, y: Float, r: Float) = Path().apply {
+            moveTo(x, y - r * 1.3f)
+            cubicTo(x + r * .2f, y - r * .6f, x + r * .8f, y - r * .2f, x + r * .8f, y + r * .3f)
+            cubicTo(x + r * .8f, y + r * 1.15f, x - r * .8f, y + r * 1.15f, x - r * .8f, y + r * .3f)
+            cubicTo(x - r * .8f, y - r * .2f, x - r * .2f, y - r * .6f, x, y - r * 1.3f)
+            close()
+        }
+
+        /** 巻いた雲・蔓。turn から始めて、side の向きへ内に巻く */
+        private fun curl(x: Float, y: Float, r: Float, turn: Float, side: Float) = Path().apply {
+            for (i in 0..30) {
+                val q = turn + side * i * .32f
+                val l = r * (1f - i * .029f)
+                if (i == 0) { moveTo(x + cos(q) * l, y + sin(q) * l) } else { lineTo(x + cos(q) * l, y + sin(q) * l) }
+            }
+        }
+
+        /** 羽根。先が細く、軸のまわりがふくらむ */
+        private fun feather(x: Float, y: Float, angle: Float, len: Float) = Path().apply {
+            val c = cos(angle)
+            val s = sin(angle)
+            moveTo(x - c * len * .5f, y - s * len * .5f)
+            quadTo(x - c * len * .2f - s * len * .34f, y - s * len * .2f + c * len * .34f, x + c * len * .5f, y + s * len * .5f)
+            quadTo(x + c * len * .1f + s * len * .26f, y + s * len * .1f - c * len * .26f, x - c * len * .5f, y - s * len * .5f)
+            close()
+        }
+
+        /** 海から上がる鯨の尾 */
+        private fun fluke(x: Float, y: Float, r: Float) = Path().apply {
+            moveTo(x - r * .2f, y + r * .95f)
+            quadTo(x - r * .06f, y + r * .15f, x - r * .3f, y - r * .05f)
+            quadTo(x - r * .8f, y - r * .18f, x - r * 1.15f, y - r * .78f)
+            quadTo(x - r * .5f, y - r * .86f, x, y - r * .4f)
+            quadTo(x + r * .5f, y - r * .86f, x + r * 1.15f, y - r * .78f)
+            quadTo(x + r * .8f, y - r * .18f, x + r * .3f, y - r * .05f)
+            quadTo(x + r * .06f, y + r * .15f, x + r * .2f, y + r * .95f)
+            close()
+        }
+
+        /** 満ち欠けする月の、照らされた側。full=0 で新月、1 で満月 */
+        private fun moon(x: Float, y: Float, r: Float, full: Float) = Path().apply {
+            val e = (1f - full * 2f) * r * 1.333f
+            moveTo(x, y - r)
+            cubicTo(x + r * 1.333f, y - r, x + r * 1.333f, y + r, x, y + r)
+            cubicTo(x + e, y + r, x + e, y - r, x, y - r)
+            close()
+        }
+
+        /** 水晶。turn=0 で先が上 */
+        private fun gem(x: Float, y: Float, r: Float) = Path().apply {
+            moveTo(x, y - r)
+            lineTo(x + r * .55f, y - r * .35f)
+            lineTo(x + r * .4f, y + r * .7f)
+            lineTo(x, y + r)
+            lineTo(x - r * .4f, y + r * .7f)
+            lineTo(x - r * .55f, y - r * .35f)
+            close()
+            moveTo(x, y - r)
+            lineTo(x, y + r)
+            moveTo(x - r * .55f, y - r * .35f)
+            lineTo(x, y - r * .1f)
+            lineTo(x + r * .55f, y - r * .35f)
+        }
+
+        /** 薔薇: 花びらの重なりを渦で */
+        private fun rose(x: Float, y: Float, r: Float, rgb: Int, alpha: Int) {
+            for (j in 0 until 5) dot(x + cos(j * TAU / 5) * r * .42f, y + sin(j * TAU / 5) * r * .42f, r * .56f, rgb, alpha / 2)
+            line(rgb, alpha, .9f, curl(x, y, r * .86f, 0f, 1f))
+        }
+
+        /** 地面から伸びる茎。bend だけ左右にくねる */
+        private fun stem(x: Float, y0: Float, y1: Float, bend: Float) = Path().apply {
+            val h = y1 - y0
+            moveTo(x, y0)
+            cubicTo(x + bend, y0 + h * .3f, x - bend, y0 + h * .65f, x, y1)
+        }
+
         fun road() {
             when (k.look) {
                 "taketori" -> { // 横に渡した竹。節が停車場で、いま居る節の中が光る
@@ -354,6 +479,166 @@ object WidgetArt {
                         }
                     }
                 }
+                "yodaka" -> { // 空へ昇っていく道と星。いま居る所を夜鷹が飛ぶ
+                    val f = { t: Float -> y + u * (1.15f - 2.3f * t / left) + sin(t / slot * 2.2f) * u * .2f }
+                    trail(f, 110)
+                    for (i in 0..last) {
+                        val cy = f(x(i))
+                        val c = mark(i, cy)
+                        glow(x(i), cy, u * 1.2f, u * 1.2f, NIGHT, 110)
+                        if (i == at) { fill(k.lamp, 255, bird(x(i), cy, u * 1.7f)) } else { fill(c, 225, star(x(i), cy, u * .85f)) }
+                        if (i < last) dot(x(i) + slot * .4f, f(x(i) + slot * .4f) - u * .95f, .8f, k.line, 190)
+                        if (i < last) dot(x(i) + slot * .62f, f(x(i) + slot * .62f) + u * .8f, .6f, k.line, 150)
+                    }
+                }
+                "kumonoito" -> { // 天から下りた糸をつなぐ巣と、露の玉
+                    val f = { t: Float -> y - u * .9f + abs(sin((t / slot - .5f) * PI.toFloat())) * u * .85f }
+                    trail(f, 120, .7f)
+                    line(k.line, 65, .6f, curve(x(0), x(last)) { f(it) * 1.6f - (y - u * .9f) * .6f })
+                    for (i in 0..last) {
+                        val c = mark(i, y + u * .35f)
+                        line(c, 150, .7f, poly(x(i), y - u * 2.4f, x(i), y - u * .4f))
+                        val d = drop(x(i), y + u * .45f, u * (if (i == at) 1f else .66f))
+                        fill(c, if (i == at) 235 else 70, d)
+                        line(c, 240, .9f, d)
+                        dot(x(i) - u * .2f, y + u * .35f, u * .17f, 0xFFFFFF, 235)
+                        if (i < last) dot(x(i) + slot * .5f, f(x(i) + slot * .5f), u * .2f, if (i < at) k.lamp else k.line, 220)
+                    }
+                }
+                "saiyuki" -> { // 筋斗雲のたなびく道。いま居る雲に如意棒が立つ
+                    val f = { t: Float -> y + u * .95f + sin(t / slot * TAU) * u * .16f }
+                    trail(f, 130)
+                    for (i in 0..last) {
+                        val c = mark(i, y + u * .1f)
+                        val r = u * (if (i == at) .98f else .72f)
+                        glow(x(i), y + u * .2f, r * 1.5f, r * 1.3f, NIGHT, 120)
+                        line(c, 240, if (i == at) 1.3f else .9f, curl(x(i) - r * .55f, y + u * .95f - r * .75f, r * .75f, PI.toFloat() / 2, 1f))
+                        line(c, 240, if (i == at) 1.3f else .9f, curl(x(i) + r * .6f, y + u * .95f - r * .6f, r * .6f, PI.toFloat() / 2, -1f))
+                        if (i == at) {
+                            line(k.lamp, 255, 2.4f, poly(x(i) - u * .7f, y + u * .25f, x(i) + u * .95f, y - u * 1.75f))
+                            line(0xFFFFFF, 235, 2.4f, poly(x(i) + u * .72f, y - u * 1.47f, x(i) + u * .95f, y - u * 1.75f))
+                        }
+                    }
+                }
+                "nutcracker" -> { // よじれたリボンと、樅の木の飾り玉
+                    for (s in listOf(-1f, 1f)) trail({ y - u * .95f + sin(it / slot * TAU) * u * .3f * s }, 130)
+                    for (i in 0..last) {
+                        val c = mark(i, y + u * .2f)
+                        val r = u * (if (i == at) 1f else .7f)
+                        line(c, 200, .8f, poly(x(i), y - u * .95f, x(i), y + u * .25f - r))
+                        dot(x(i), y + u * .25f, r, c, if (i == at) 235 else 60)
+                        ring(x(i), y + u * .25f, r, c, 240, .9f)
+                        line(if (i == at) NIGHT else c, 170, .8f, curve(x(i) - r * .92f, x(i) + r * .92f) { y + u * .32f + sin((it - x(i)) / r * 4.7f) * r * .2f })
+                        dot(x(i) - r * .38f, y + u * .25f - r * .45f, r * .17f, 0xFFFFFF, 235)
+                        line(c, 230, 1.6f, poly(x(i) - r * .22f, y + u * .2f - r, x(i) + r * .22f, y + u * .2f - r))
+                        if (i < last) line(k.line, 170, .7f, flake(x(i) + slot * .5f, y + u * .45f, u * .42f))
+                    }
+                }
+                "icarus" -> { // 太陽へ昇り、落ちていく飛びの跡と羽根
+                    val f = { t: Float -> y + u * (1.05f - 2.1f * sin(PI.toFloat() * (t / left).pow(1.3f))) }
+                    trail(f, 110)
+                    for (i in 0..last) {
+                        val cy = f(x(i))
+                        val c = mark(i, cy)
+                        val q = atan2(f(x(i) + 4f) - f(x(i) - 4f), 8f) - .75f
+                        val r = u * (if (i == at) 2.7f else 1.75f)
+                        glow(x(i), cy, r * .6f, r * .6f, NIGHT, 110)
+                        fill(c, if (i == at) 245 else 90, feather(x(i), cy, q, r))
+                        line(c, 235, .8f, feather(x(i), cy, q, r))
+                        line(if (i == at) NIGHT else c, 170, .8f, poly(x(i) - cos(q) * r * .66f, cy - sin(q) * r * .66f, x(i) + cos(q) * r * .34f, cy + sin(q) * r * .34f))
+                    }
+                }
+                "jack" -> { // 豆の芽が、場面ごとに育っていく
+                    val f = { t: Float -> y + u * 1.35f + sin(t / slot * 2.6f) * u * .1f }
+                    trail(f, 130)
+                    for (i in 0..last) {
+                        val h0 = u * (.9f + 1.7f * i / last)
+                        val top = y + u * 1.35f - h0
+                        val c = mark(i, top + u * .3f)
+                        line(c, 235, if (i == at) 1.4f else 1f, stem(x(i), y + u * 1.35f, top, u * .28f))
+                        for (s in listOf(-1f, 1f)) fill(if (i == at) k.lamp else 0xA8DDA0, if (i <= at) 235 else 150, leaf(x(i), top, -PI.toFloat() / 2 + s * 1.05f, u * (if (i == at) 1.35f else 1.05f)))
+                        if (i > 1) fill(0xA8DDA0, if (i <= at) 200 else 130, leaf(x(i), top + h0 * .5f, -.45f, u * .95f))
+                        if (i > 2) fill(0xA8DDA0, if (i <= at) 200 else 130, leaf(x(i), top + h0 * .68f, PI.toFloat() + .45f, u * .95f))
+                    }
+                }
+                "ibarahime" -> { // 棘のある茨と、ひらく薔薇
+                    val f = { t: Float -> y + sin(t / slot * PI.toFloat()) * u * .6f }
+                    trail(f, 150)
+                    line(k.line, 70, .8f, curve(x(0), x(last)) { y * 2 - f(it) })
+                    for (i in 0..last) {
+                        if (i < last) for (j in 1..4) {
+                            val t = x(i) + slot * (.14f + j * .144f)
+                            val s = if (j % 2 == 0) 1f else -1f
+                            fill(if (i < at) k.lamp else k.line, 210, poly(t - u * .16f, f(t), t + u * .16f, f(t), t + u * .26f, f(t) + s * u * .52f, close = true))
+                        }
+                        val c = mark(i, f(x(i)))
+                        val r = u * (if (i == at) 1.25f else .82f)
+                        glow(x(i), f(x(i)), r * 1.5f, r * 1.5f, NIGHT, 190)
+                        for (s in listOf(-1f, 1f)) fill(0xA8DDA0, 170, leaf(x(i) + s * r * .5f, f(x(i)) + r * .5f, PI.toFloat() / 2 - s * 1.1f, r * 1.1f))
+                        rose(x(i), f(x(i)), r, c, if (i == at) 255 else 200)
+                    }
+                }
+                "takarajima" -> { // 地図の点線と、宝のしるし
+                    val f = { t: Float -> y + sin(t / slot * 1.9f + .6f) * u * .75f }
+                    for (j in 0..last * 7) {
+                        val t = x(0) + slot * j / 7f
+                        line(if (t < x(at)) k.lamp else k.line, if (t < x(at)) 235 else 150, 1.2f, poly(t, f(t), t + slot * .075f, f(t + slot * .075f)))
+                    }
+                    for (i in 0..last) {
+                        val cy = f(x(i))
+                        glow(x(i), cy, u * 1.5f, u * 1.5f, NIGHT, 215)
+                        val c = mark(i, cy)
+                        val r = u * (if (i == at) .85f else .5f)
+                        if (i == at) { for (s in listOf(-1f, 1f)) line(k.lamp, 255, 2.4f, poly(x(i) - r, cy - s * r, x(i) + r * 1.05f, cy + s * r * .92f)) }
+                        if (i != at) ring(x(i), cy, r, c, 235, 1f)
+                        if (i != at) dot(x(i), cy, r * .36f, c, 235)
+                        if (i < last) line(k.line, 120, .8f, poly(x(i) + slot * .42f, cy - u * 1.1f, x(i) + slot * .5f, cy - u * 1.75f, x(i) + slot * .58f, cy - u * 1.1f))
+                    }
+                }
+                "hakugei" -> { // うねる波と、浮かぶ銛のしるし。いま居る所に鯨の尾
+                    val f = { t: Float -> y + u * 1.15f - abs(sin((t - x(0)) / slot * TAU)) * u * .42f }
+                    trail(f, 140)
+                    line(k.line, 65, .8f, curve(x(0), x(last)) { f(it + slot * .25f) + u * .5f })
+                    for (i in 0..last) {
+                        val c = mark(i, y)
+                        if (i == at) { fill(k.lamp, 245, fluke(x(i), y + u * .15f, u * 1.25f)) }
+                        if (i == at) for (s in listOf(-1f, 1f)) for (j in 1..3) dot(x(i) + s * u * (.35f + j * .3f), y + u * (.75f - (j % 2) * .3f), u * .1f, 0xFFFFFF, 220)
+                        if (i != at) line(c, 235, 1f, poly(x(i), y + u * 1f, x(i), y - u * .7f))
+                        if (i != at) fill(c, 235, poly(x(i) - u * .34f, y - u * .35f, x(i), y - u * 1.1f, x(i) + u * .34f, y - u * .35f, x(i), y - u * .6f, close = true))
+                    }
+                }
+                "getsusekai" -> { // 打ち上げの弧に、満ちていく月
+                    val f = { t: Float -> y + u * (.55f - 1.1f * sin(PI.toFloat() * t / left)) }
+                    for (j in 0..last * 8) {
+                        val t = x(0) + slot * j / 8f
+                        dot(t, f(t), .75f, if (t < x(at)) k.lamp else k.line, if (t < x(at)) 235 else 140)
+                    }
+                    for (i in 0..last) {
+                        val cy = f(x(i))
+                        val r = u * (if (i == at) 1.15f else .78f)
+                        glow(x(i), cy, r * 1.5f, r * 1.5f, NIGHT, 220)
+                        val c = mark(i, cy)
+                        dot(x(i), cy, r, NIGHT, 170)
+                        fill(c, if (i == at) 250 else 200, moon(x(i), cy, r, .16f + .84f * i / last))
+                        ring(x(i), cy, r, c, 170, .8f)
+                        if (i > 1) dot(x(i) + r * .3f, cy - r * .25f, r * .16f, NIGHT, 90)
+                        if (i > 1) dot(x(i) + r * .42f, cy + r * .35f, r * .11f, NIGHT, 90)
+                    }
+                }
+                "chitei" -> { // 下りていく地層と、水晶
+                    val f = { t: Float -> y + u * (-.6f + 1.5f * t / left) + abs((t / slot * 2.5f) % 1f - .5f) * u * .5f }
+                    trail(f, 130)
+                    for (s in listOf(.65f, 1.15f)) line(k.line, 60, .8f, curve(x(0), x(last)) { f(it + slot * s * .3f) + u * s })
+                    for (i in 0..last) {
+                        val cy = f(x(i)) - u * .25f
+                        val c = mark(i, cy)
+                        val r = u * (if (i == at) 1.5f else 1f)
+                        glow(x(i), cy, r * 1.1f, r * 1.2f, NIGHT, 160)
+                        fill(c, if (i == at) 150 else 55, gem(x(i), cy, r))
+                        line(c, 240, if (i == at) 1.1f else .8f, gem(x(i), cy, r))
+                        if (i == at) line(0xFFFFFF, 220, .8f, star(x(i) + r * .5f, cy - r * .75f, u * .4f))
+                    }
+                }
                 else -> { // 線路と停車場
                     trail({ y })
                     for (i in 0..last) {
@@ -468,6 +753,91 @@ object WidgetArt {
                     val inks = intArrayOf(0xFFB7CB, 0xC8F79A, 0xFF9A5E, 0xCFE8FF)
                     around(48) { c, s, i -> if (i % 12 != 0) dot(cx + c * r * 1.17f, cy + s * r * 1.17f, .6f, k.line, 150) }
                     around(4) { c, s, i -> glow(cx + c * r * 1.17f, cy + s * r * 1.17f, r * .26f, r * .26f, inks[i], if (i == at) 220 else 90); dot(cx + c * r * 1.17f, cy + s * r * 1.17f, r * (if (i == at) .11f else .075f), inks[i]) }
+                }
+                "yodaka" -> { // 燃えて昇る星の輪と、夜鷹
+                    ring(cx, cy, r, k.lamp, 235, 1.1f)
+                    around(40) { c, s, i -> line(k.lamp, 70 + i * 37 % 120, .9f, poly(cx + c * r * 1.05f, cy + s * r * 1.05f, cx + c * r * (1.1f + i * 7 % 5 * .035f), cy + s * r * (1.1f + i * 7 % 5 * .035f))) }
+                    glow(cx + r * .8f, cy - r * .8f, r * .5f, r * .5f, NIGHT, 230)
+                    fill(k.lamp, 255, bird(cx + r * .8f, cy - r * .8f, r * .42f))
+                }
+                "kumonoito" -> { // 蜘蛛の巣と、したたる露
+                    around(10) { c, s, _ -> line(k.line, 170, .7f, poly(cx + c * r * .92f, cy + s * r * .92f, cx + c * r * 1.3f, cy + s * r * 1.3f)) }
+                    for (e in listOf(.96f, 1.11f, 1.25f)) {
+                        val web = Path()
+                        around(10) { c, s, i -> if (i == 0) { web.moveTo(cx + c * r * e, cy + s * r * e) } else { web.quadTo(cx + cos((i - .5f) * TAU / 10 - TAU / 4) * r * e * .9f, cy + sin((i - .5f) * TAU / 10 - TAU / 4) * r * e * .9f, cx + c * r * e, cy + s * r * e) } }
+                        web.quadTo(cx + cos(-.5f * TAU / 10 - TAU / 4) * r * e * .9f, cy + sin(-.5f * TAU / 10 - TAU / 4) * r * e * .9f, cx, cy - r * e)
+                        line(k.lamp, if (e < 1f) 240 else 150, if (e < 1f) 1.1f else .8f, web)
+                    }
+                    fill(0xFFFFFF, 235, drop(cx, cy + r * 1.12f, r * .13f))
+                }
+                "saiyuki" -> { // 頭の金の輪。先が巻いて向き合う
+                    val band = Path()
+                    for (i in 0..60) { val q = -TAU / 4 + .2f + i / 60f * (TAU - .4f); if (i == 0) { band.moveTo(cx + cos(q) * r, cy + sin(q) * r) } else { band.lineTo(cx + cos(q) * r, cy + sin(q) * r) } }
+                    line(k.lamp, 90, 4.2f, band)
+                    line(k.lamp, 245, 1.5f, band)
+                    for (s in listOf(-1f, 1f)) line(k.lamp, 245, 1.5f, curl(cx + s * r * .2f, cy - r * 1.14f, r * .17f, TAU / 4, -s))
+                    for (s in listOf(-1f, 1f)) line(k.line, 200, 1f, curl(cx + s * r * .74f, cy + r * .86f, r * .2f, TAU / 4, s))
+                }
+                "nutcracker" -> { // 樅の輪飾りと赤い実
+                    ring(cx, cy, r * 1.06f, 0x9CCB9A, 120, 1f)
+                    around(54) { c, s, i -> fill(0x9CCB9A, 150 + i % 3 * 35, leaf(cx + c * r * 1.05f, cy + s * r * 1.05f, i * TAU / 54 - TAU / 4 + (if (i % 2 == 0) .95f else 2.2f), r * .3f)) }
+                    around(6) { c, s, i -> if (i > 0) { dot(cx + c * r * 1.07f, cy + s * r * 1.07f, r * .085f, 0xFF7A6E); dot(cx + c * r * 1.07f - .6f, cy + s * r * 1.07f - .6f, r * .025f, 0xFFFFFF) } }
+                    glow(cx, cy - r * 1.05f, r * .4f, r * .3f, k.lamp, 160)
+                    fill(k.lamp, 255, star(cx, cy - r * 1.05f, r * .26f, .45f, 5))
+                }
+                "icarus" -> { // 灼ける太陽
+                    glow(cx, cy, r * 1.32f, r * 1.32f, k.lamp, 70)
+                    ring(cx, cy, r * .98f, k.lamp, 245, 1.2f)
+                    around(24) { c, s, i -> fill(k.lamp, if (i % 2 == 0) 240 else 150, poly(cx + c * r * 1.05f - s * r * .05f, cy + s * r * 1.05f + c * r * .05f, cx + c * r * (if (i % 2 == 0) 1.32f else 1.18f), cy + s * r * (if (i % 2 == 0) 1.32f else 1.18f), cx + c * r * 1.05f + s * r * .05f, cy + s * r * 1.05f - c * r * .05f, close = true)) }
+                }
+                "jack" -> { // 巻きついた蔓と葉
+                    val vine = Path()
+                    for (i in 0..120) { val q = i * TAU / 120; val l = r * (1.04f + .045f * sin(q * 8)); if (i == 0) { vine.moveTo(cx + cos(q) * l, cy + sin(q) * l) } else { vine.lineTo(cx + cos(q) * l, cy + sin(q) * l) } }
+                    line(k.lamp, 235, 1.2f, vine)
+                    ring(cx, cy, r * .95f, k.line, 100, .7f)
+                    around(8) { c, s, i -> fill(0xA8DDA0, 215, leaf(cx + c * r * 1.05f, cy + s * r * 1.05f, i * TAU / 8 - TAU / 4 + (if (i % 2 == 0) .9f else -.9f), r * .3f)) }
+                    line(0xA8DDA0, 220, .9f, curl(cx + r * .98f, cy - r * .78f, r * .15f, PI.toFloat() * .75f, 1f))
+                }
+                "ibarahime" -> { // 茨の輪に、薔薇が二輪
+                    for (e in listOf(-1f, 1f)) {
+                        val stem = Path()
+                        for (i in 0..120) { val q = i * TAU / 120; val l = r * (1.05f + e * .055f * sin(q * 6)); if (i == 0) { stem.moveTo(cx + cos(q) * l, cy + sin(q) * l) } else { stem.lineTo(cx + cos(q) * l, cy + sin(q) * l) } }
+                        line(if (e > 0f) k.lamp else k.line, if (e > 0f) 235 else 130, 1f, stem)
+                    }
+                    around(18) { c, s, i -> fill(k.line, 200, poly(cx + c * r * 1.1f - s * r * .035f, cy + s * r * 1.1f + c * r * .035f, cx + c * r * 1.1f + s * r * .035f, cy + s * r * 1.1f - c * r * .035f, cx + c * r * 1.24f + s * r * .06f, cy + s * r * 1.24f - c * r * .06f, close = true)) }
+                    for (e in listOf(-1f, 1f)) {
+                        glow(cx + e * r * .76f, cy + e * r * .76f, r * .42f, r * .42f, NIGHT, 235)
+                        fill(0xA8DDA0, 200, leaf(cx + e * r * .76f, cy + e * r * .76f, if (e > 0f) -.5f else 2.6f, r * .4f))
+                        rose(cx + e * r * .76f, cy + e * r * .76f, r * (if (e > 0f) .25f else .18f), k.lamp, 255)
+                    }
+                }
+                "takarajima" -> { // 羅針盤
+                    ring(cx, cy, r * .97f, k.lamp, 235, 1.1f)
+                    ring(cx, cy, r * 1.14f, k.line, 130, .7f)
+                    around(32) { c, s, i -> if (i % 8 != 0) line(k.line, if (i % 4 == 0) 230 else 150, if (i % 4 == 0) 1.1f else .7f, poly(cx + c * r * (if (i % 4 == 0) 1f else 1.07f), cy + s * r * (if (i % 4 == 0) 1f else 1.07f), cx + c * r * 1.14f, cy + s * r * 1.14f)) }
+                    around(4) { c, s, i -> fill(if (i == 0) k.lamp else k.line, if (i == 0) 255 else 210, poly(cx + c * r * 1.32f, cy + s * r * 1.32f, cx + c * r * 1.04f - s * r * .11f, cy + s * r * 1.04f + c * r * .11f, cx + c * r * .98f, cy + s * r * .98f, cx + c * r * 1.04f + s * r * .11f, cy + s * r * 1.04f - c * r * .11f, close = true)) }
+                }
+                "hakugei" -> { // 撚った綱の輪と、鯨の尾
+                    ring(cx, cy, r * .97f, k.lamp, 235, 1f)
+                    ring(cx, cy, r * 1.13f, k.lamp, 235, 1f)
+                    around(44) { c, s, _ -> line(k.lamp, 170, .8f, poly(cx + c * r * .98f, cy + s * r * .98f, cx + c * r * 1.12f - s * r * .13f, cy + s * r * 1.12f + c * r * .13f)) }
+                    glow(cx, cy + r * 1.05f, r * .5f, r * .36f, NIGHT, 245)
+                    fill(k.line, 250, fluke(cx, cy + r * 1.08f, r * .3f))
+                }
+                "getsusekai" -> { // クレーターのある月と、まわる砲弾
+                    dot(cx, cy, r, k.lamp, 30)
+                    ring(cx, cy, r, k.lamp, 240, 1.1f)
+                    for (j in 0..6) { val q = 2.2f + j * .9f; ring(cx + cos(q) * r * .84f, cy + sin(q) * r * .84f, r * (.05f + j * 3 % 4 * .02f), k.lamp, 130, .8f) }
+                    for (j in 0..40) { val q = -2.9f + j * .055f; dot(cx + cos(q) * r * 1.2f, cy + sin(q) * r * 1.2f, .4f + j * .022f, k.line, 40 + j * 5) }
+                    fill(0xFFFFFF, 250, feather(cx + cos(-.62f) * r * 1.2f, cy + sin(-.62f) * r * 1.2f, .95f, r * .34f))
+                }
+                "chitei" -> { // 晶洞: 水晶が外へ生える輪
+                    ring(cx, cy, r * .98f, k.lamp, 235, 1.1f)
+                    around(22) { c, s, i ->
+                        val l = r * (1.13f + i * 5 % 7 * .03f)
+                        line(if (i % 3 == 0) k.lamp else k.line, if (i % 3 == 0) 240 else 170, .9f, poly(cx + c * r * 1.02f - s * r * .09f, cy + s * r * 1.02f + c * r * .09f, cx + c * l - s * r * .03f, cy + s * l + c * r * .03f, cx + c * r * 1.02f + s * r * .09f, cy + s * r * 1.02f - c * r * .09f))
+                    }
+                    line(0xFFFFFF, 235, .9f, star(cx + r * .82f, cy - r * .82f, r * .16f))
                 }
                 else -> ring(cx, cy, r, k.lamp, 255, 1.1f)
             }

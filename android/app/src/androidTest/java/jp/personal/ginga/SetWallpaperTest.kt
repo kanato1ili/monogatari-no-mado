@@ -76,7 +76,7 @@ class SetWallpaperTest {
     @Test
     fun drawWidget() = ins.runOnMainSync {
         val d = ctx.resources.displayMetrics.density
-        for ((n, k) in Works.all.withIndex()) for ((kind, wd, hd) in listOf(Triple(Panel.CONTROL, 360, 110), Triple(Panel.CLOCK, 360, 150), Triple(Panel.STORY, 340, 76), Triple(Panel.GO, 76, 76))) {
+        for ((n, k) in Works.all.withIndex()) for ((kind, wd, hd) in listOf(Triple(Panel.CONTROL, 360, 110), Triple(Panel.CLOCK, 360, 150), Triple(Panel.STORY, 340, 76), Triple(Panel.GO, 76, 76), Triple(Panel.FULL, 360, 200), Triple(Panel.SCENE, 360, 76), Triple(Panel.DATE, 220, 76))) {
             val v = ControlWidget.views(ctx, wd.toFloat(), hd.toFloat(), 1, k, kind = kind).apply(ctx, FrameLayout(ctx))
             val w = (wd * d).toInt()
             val h = (hd * d).toInt()
@@ -85,9 +85,14 @@ class SetWallpaperTest {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             v.draw(Canvas(bmp))
             // 出発の輪のあたり（輪の無い種類は全体）に、灯の色が見えていること（透明なままになっていないか）
-            val lit = ((if (kind == Panel.STORY) 0 else w * 3 / 4) until w).sumOf { x -> (h / 3 until h * 5 / 6).count { Color.alpha(bmp.getPixel(x, it)) > 200 } }
-            if (kind == Panel.CONTROL) assertEquals(k.stops.size, listOf(R.id.stop0, R.id.stop1, R.id.stop2, R.id.stop3, R.id.stop4, R.id.stop5).count { v.findViewById<View>(it).visibility == View.VISIBLE })
-            assertTrue("${k.id} $kind の絵が見えない $lit", lit > 20)
+            val lit = ((if (kind.hasGo) w * 3 / 4 else 0) until w).sumOf { x -> (h / 3 until h * 5 / 6).count { Color.alpha(bmp.getPixel(x, it)) > 200 } }
+            if (kind.hasScenes) assertEquals(k.stops.size, listOf(R.id.stop0, R.id.stop1, R.id.stop2, R.id.stop3, R.id.stop4, R.id.stop5).count { v.findViewById<View>(it).visibility == View.VISIBLE })
+            if (kind != Panel.DATE) assertTrue("${k.id} $kind の絵が見えない $lit", lit > 20)
+            // 時刻の文字は、ホームに付くまで入らない。部品と書式、場所があることを見る
+            if (kind.hasTime) for ((id, f) in listOf(R.id.time0 to "H:mm", R.id.time1 to "H:mm", R.id.date0 to "M月d日 EEEE", R.id.date1 to "M月d日 EEEE")) v.findViewById<android.widget.TextClock>(id).let {
+                assertEquals(f, it.format24Hour.toString())
+                assertTrue("${k.id} $kind の時計に場所が無い", id == R.id.time1 || id == R.id.date1 || it.width > 0 && it.height > 0)   // 裏の1枚は並べられない
+            }
             File(ctx.getExternalFilesDir(null), "widget-${kind.name.lowercase()}-$n-${k.id}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -163,11 +168,11 @@ class SetWallpaperTest {
             Settings.choose(p, w)
             Works.save(p, r.copy(title = "夜の汽車"))
             assertEquals("夜の汽車", Settings.work(p).title)
-            assertEquals(12, Works.all.size)
+            assertEquals(23, Works.all.size)
             Works.remove(p, "my1")
             assertEquals("ginga", Settings.work(p).id)
             p.edit().putString("mine", "[{こわれた").commit()
-            assertEquals(11, Settings.work(p).let { Works.all.size })
+            assertEquals(22, Settings.work(p).let { Works.all.size })
         } finally {
             Works.sync(Settings.prefs(ctx))
         }

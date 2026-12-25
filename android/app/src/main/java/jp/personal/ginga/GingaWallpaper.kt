@@ -1,6 +1,7 @@
 package jp.personal.ginga
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Presentation
 import android.app.WallpaperColors
 import android.content.BroadcastReceiver
@@ -85,8 +86,29 @@ class GingaWallpaper : WallpaperService() {
         private val active get() = isVisible && stage != null && !cut
         private val power = getSystemService(PowerManager::class.java)
         private val watch = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = applyState()
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.action) {
+                    Intent.ACTION_SCREEN_OFF -> asleep = true
+                    Intent.ACTION_USER_PRESENT -> { if (asleep) { asleep = false; woke = SystemClock.uptimeMillis() }; hail() }   // 見えていないほうが先に受けても、見えているほうが動く
+                    else -> applyState()
+                }
+            }
         }
+
+        /** 画面をつけたとき・折りたたみを開け閉めしたときの、カメラの寄り引き。形はカバーかメインかで見分ける（回しても変わらない） */
+        private fun hail() {
+            if (!ready || !active || isPreview || width == 0 || height == 0) return
+            val now = Settings.isCover(width, height)
+            val was = cover
+            cover = now
+            val up = woke != 0L && SystemClock.uptimeMillis() - woke < 5000
+            val kind = Settings.greet(was, now, up, Settings.on(prefs, "wake", true), Settings.on(prefs, "fold", true)) ?: return
+            woke = 0
+            Log.i(TAG, "greet $kind")
+            // 開け閉めの直後は、絵の大きさが替わるのを待つ
+            main.postDelayed({ run("greet&&Ginga.greet('$kind')") }, if (kind == "wake") 0 else 350)
+        }
+
         private var width = 0
         private var height = 0
 
@@ -146,10 +168,12 @@ class GingaWallpaper : WallpaperService() {
             super.onCreate(holder)
             Settings.tidy(prefs)
             setTouchEventsEnabled(true)
+            // 消灯中や、起動して最初のロック画面で作られたときも、次の解除で動くように
+            if (!power.isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked) asleep = true
             engines += this
             registerReceiver(
                 watch,
-                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED).apply { addAction(AudioManager.RINGER_MODE_CHANGED_ACTION) },
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED).apply { addAction(AudioManager.RINGER_MODE_CHANGED_ACTION); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) },
             )
             audio.registerAudioPlaybackCallback(others, main)
             prefs.registerOnSharedPreferenceChangeListener(this)
@@ -529,7 +553,9 @@ class GingaWallpaper : WallpaperService() {
             if (run) view.onResume()
             if (!ready) return
             val o = Settings.toJson(prefs, width, height, power.isPowerSaveMode, sounding && !covering, charge)
-            view.evaluateJavascript("window.Ginga&&(Ginga.wall($o),Ginga.${if (run) "resume" else "pause"}())") {
+            // 計測の表示は、オンにしたときだけ読み込む
+            val meter = "(function(on){window.GingaMeterOn=on;if(window.GingaMeter)GingaMeter.show(on);else if(on)document.head.appendChild(document.createElement('script')).src='meter.js'})(${Settings.on(prefs, "meter", false)})"
+            view.evaluateJavascript("window.Ginga&&(Ginga.wall($o),Ginga.${if (run) "resume" else "pause"}());$meter") {
                 // JS が止まり、音も絞りきってから WebView を休ませる（途中で切るとブツッと鳴る）
                 if (!run) main.postDelayed({ if (web === view && !active) view.onPause() }, HUSH)
             }
@@ -537,6 +563,7 @@ class GingaWallpaper : WallpaperService() {
                 pending = null
                 if (SystemClock.uptimeMillis() - at < 60_000) act(this)
             }
+            if (run) hail()
         }
 
         /** 鳴らしてよいか。マナーモード・通話中・ほかの音楽の再生中は鳴らさない */
@@ -596,6 +623,12 @@ class GingaWallpaper : WallpaperService() {
         private const val TAG = "Ginga"
         private const val BASE = "file:///android_asset/ginga/"
         private var blind = false
+
+        /** 前に見えていたのがカバーか、画面が消えていたか・解除した時刻（カバーとメインで作り直されても引き継ぐ） */
+        private var cover: Boolean? = null
+        private var asleep = false
+        private var woke = 0L
+
         private val engines = mutableSetOf<GingaEngine>()
 
         /** 操作盤（ControlWidget）から、動いている壁紙へ伝える */

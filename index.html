@@ -26,6 +26,7 @@ html,body{height:100%;background:var(--yoru);color:var(--gin);font-family:var(--
 /* 壁紙で「文字を出す」を選んだとき: 題と一節だけ */
 .wall.text .title,.wall.text #quote{display:flex;opacity:1;visibility:visible}
 .wall.text #quote{display:block}
+.wall.text .title,.wall.text #quote{top:max(60px,calc(env(safe-area-inset-top,0px) + 16px))!important}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;pointer-events:auto;text-shadow:inherit}
 button:focus-visible{outline:2px solid var(--lamp);outline-offset:4px;border-radius:3px}
 
