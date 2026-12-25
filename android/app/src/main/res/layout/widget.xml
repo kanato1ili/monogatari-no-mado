@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 絵は WidgetArt が描く。ここは透明な押しどころだけ（寸法は WidgetArt と揃える） -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 2枚を交互に使い、絵が変わるたびに溶け合わせる（動かすのはホームアプリ） -->
+    <ViewFlipper android:id="@+id/art" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="noHideDescendants" android:animateFirstView="false" android:inAnimation="@anim/widget_in" android:outAnimation="@anim/widget_out">
+        <ImageView android:id="@+id/art0" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+        <ImageView android:id="@+id/art1" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+    </ViewFlipper>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="46" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/stop0" style="@style/Tap" />
+            <FrameLayout android:id="@+id/stop1" style="@style/Tap" />
+            <FrameLayout android:id="@+id/stop2" style="@style/Tap" />
+            <FrameLayout android:id="@+id/stop3" style="@style/Tap" />
+            <FrameLayout android:id="@+id/stop4" style="@style/Tap" />
+            <FrameLayout android:id="@+id/stop5" style="@style/Tap" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="27" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/w_shore" style="@style/Tap" />
+            <FrameLayout android:id="@+id/w_front" style="@style/Tap" />
+            <FrameLayout android:id="@+id/w_window" style="@style/Tap" />
+            <FrameLayout android:id="@+id/w_air" style="@style/Tap" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="27" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/story_prev" style="@style/Tap" android:contentDescription="前の物語へ" />
+            <FrameLayout android:id="@+id/story_next" style="@style/Tap" android:contentDescription="次の物語へ" />
+            </LinearLayout>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/go" android:layout_width="88dp" android:layout_height="match_parent" android:background="@drawable/widget_press" />
+    </LinearLayout>
+</FrameLayout>

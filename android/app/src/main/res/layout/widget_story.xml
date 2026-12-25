@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 前後の物語へ替えるだけの小さい操作盤。左半分が前、右半分が次 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <ViewFlipper android:id="@+id/art" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="noHideDescendants" android:animateFirstView="false" android:inAnimation="@anim/widget_in" android:outAnimation="@anim/widget_out">
+        <ImageView android:id="@+id/art0" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+        <ImageView android:id="@+id/art1" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+    </ViewFlipper>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+        <FrameLayout android:id="@+id/story_prev" style="@style/Tap" android:contentDescription="前の物語へ" />
+        <FrameLayout android:id="@+id/story_next" style="@style/Tap" android:contentDescription="次の物語へ" />
+    </LinearLayout>
+</FrameLayout>

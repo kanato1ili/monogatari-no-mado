@@ -1,0 +1,634 @@
+package jp.personal.ginga
+
+import android.annotation.SuppressLint
+import android.app.Presentation
+import android.app.WallpaperColors
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.service.wallpaper.WallpaperService
+import android.util.Log
+import android.view.Display
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+
+/**
+ * 物語のライブ壁紙。どの作品を映すかは設定（Settings.work）で決まる。
+ *
+ * 壁紙に渡されるのは Surface だけで WebView は直接置けない。そこで、その Surface を出力先にした
+ * 仮想ディスプレイを作り、WebView を載せた Presentation をそこへ出す（GPU 描画のまま動く）。
+ */
+class GingaWallpaper : WallpaperService() {
+
+    override fun onCreateEngine(): Engine = GingaEngine()
+
+    inner class GingaEngine : Engine(), SharedPreferences.OnSharedPreferenceChangeListener {
+        private val main = Handler(Looper.getMainLooper())
+        private val prefs = Settings.prefs(this@GingaWallpaper)
+        private var web: WebView? = null
+        private var ready = false
+        private var alive = true
+        private var display: VirtualDisplay? = null
+        private var screen: Presentation? = null
+        private var stage: FrameLayout? = null
+        private var page = ""
+        private var cut = false          // 壁紙の面が無く、仮想ディスプレイの出力を外してある
+        private var releasedAt = -GAP    // 仮想ディスプレイを最後に捨てた時刻
+        private var crashes = 0
+        private var waiting = false
+        private val audio = getSystemService(AudioManager::class.java)
+        private var sounding = false
+        private var yielded = false
+        private var soundedAt = -3000L
+
+        // 壁紙は最前面のアプリではないので、Android 15 以降は音声フォーカスを取れない。
+        // 代わりに、再生中の音が自分の1つより増えたら（音楽・通話など）譲る
+        private val others = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                if (sounding && configs.count { it.audioAttributes.usage in LOUD } > 1) {
+                    yielded = true
+                    applyState()
+                }
+            }
+        }
+
+        /** 画面に出ていて、描く先もあるときだけ動かす */
+        private val active get() = isVisible && stage != null && !cut
+        private val power = getSystemService(PowerManager::class.java)
+        private val watch = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) = applyState()
+        }
+        private var width = 0
+        private var height = 0
+
+        // 電池の残り。知らせを受けるのは、見えている間だけ
+        private var charge = Settings.Power.NORMAL
+        private var percent = -1
+        private var charging = false
+        private var watchingBattery = false
+        private val battery = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (readBattery(i)) { tick(); applyState() } }
+        }
+
+        /** 動かし方が変わったら true */
+        private fun readBattery(i: Intent?): Boolean {
+            val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 0) ?: 0
+            if (i != null && scale > 0) {
+                percent = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / scale
+                charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            }
+            val now = Settings.power(Settings.on(prefs, "battery", true), percent, charging)
+            if (now == charge) return false
+            Log.i(TAG, "power $now ($percent% charging=$charging)")
+            charge = now
+            return true
+        }
+
+        private fun watchBattery(on: Boolean) {
+            if (on == watchingBattery) return
+            watchingBattery = on
+            if (on) readBattery(registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))) else unregisterReceiver(battery)
+        }
+
+        // 傾き。見えていて、動いている間だけセンサーを使う
+        private val sensors = getSystemService(SensorManager::class.java)
+        private val gravity = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        private val face = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        private val tilt = Tilt()
+        private var leaning = false
+        private val lean = object : SensorEventListener {
+            override fun onAccuracyChanged(s: Sensor, a: Int) = Unit
+            override fun onSensorChanged(e: SensorEvent) {
+                if (ready && active && tilt.feed(e.values[0], e.values[1], e.values[2], face?.rotation ?: 0, e.timestamp)) {
+                    web?.evaluateJavascript("window.Ginga&&Ginga.tilt(${tilt.x},${tilt.y})", null)
+                }
+            }
+        }
+
+        private fun watchLean(on: Boolean) {
+            if (on == leaning || gravity == null) return
+            leaning = on
+            tilt.reset()
+            if (on) sensors.registerListener(lean, gravity, 33_000, main) else sensors.unregisterListener(lean)
+            Log.i(TAG, "tilt sensor $on")
+        }
+
+        override fun onCreate(holder: SurfaceHolder) {
+            super.onCreate(holder)
+            Settings.tidy(prefs)
+            setTouchEventsEnabled(true)
+            engines += this
+            registerReceiver(
+                watch,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED).apply { addAction(AudioManager.RINGER_MODE_CHANGED_ACTION) },
+            )
+            audio.registerAudioPlaybackCallback(others, main)
+            prefs.registerOnSharedPreferenceChangeListener(this)
+        }
+
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+            super.onSurfaceChanged(holder, format, w, h)
+            Log.i(TAG, "surface ${w}x$h preview=$isPreview")
+            val moved = w != width || h != height
+            width = w
+            height = h
+            if (moved) remade = false
+            val vd = display
+            if (vd == null || stage == null) return attachSoon()
+            // 古い世代は、ふつうは窓が閉じられて closed() へ来るが、まれに閉じられず、前の幅のまま絵が押し込まれる。待たずに作り直す
+            if (moved && Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) return closed()
+            // 同じ面に仮想ディスプレイを作り直すと、前のものの後片付けが遅れて届き、新しい接続まで切られて
+            // 絵が届かなくなる（黒いまま・止まったまま）。捨てずに使い続け、大きさと出力先だけを変える
+            if (moved) {
+                settle()
+                vd.resize(w, h, resources.displayMetrics.densityDpi)
+            }
+            vd.surface = holder.surface
+            cut = false
+            applyState()
+            watchPicture()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            cut = true
+            settle()
+            applyState()
+            display?.surface = null
+            super.onSurfaceDestroyed(holder)
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            Log.i(TAG, "visible=$visible")
+            yielded = false   // 譲ったあとは、次にホームを開いたときに改めて確かめる
+            if (visible) crashes = 0 else settle()
+            watchBattery(visible)
+            if (visible) watchPicture()
+            tick()
+            applyState()
+            if (visible && stage == null) attachSoon()
+        }
+
+        override fun onTouchEvent(event: MotionEvent) {
+            if (Settings.on(prefs, "touch", true)) web?.dispatchTouchEvent(event)
+        }
+
+        override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
+            // 作品と粒の数などは読み込み時に決まるので、作品か負荷を変えたときだけ作り直す
+            // 続けて替えたときは、落ち着いてから1回だけ
+            main.removeCallbacks(swap)
+            if (web != null && Settings.page(prefs) != page) main.postDelayed(swap, 350)
+            if (key == "work") {
+                notifyColorsChanged()
+                ControlWidget.show(this@GingaWallpaper, stop = 0)
+            }
+            if (key == "battery") readBattery(null)
+            if (key in TURNERS) tick()
+            applyState()
+        }
+
+        private var veil: Veil? = null
+        private var shownWork = Settings.work(prefs)
+        private var covering = false
+
+        /** 作品か負荷が変わったとき。見えていれば幕を下ろしてから読み込み、描けたら上げる */
+        private val swap = Runnable {
+            val box = stage
+            when {
+                web == null || Settings.page(prefs) == page -> Unit
+                !active || box == null -> dropWeb()
+                else -> {
+                    val new = Settings.work(prefs)
+                    val v = veil ?: Veil(this@GingaWallpaper).also { veil = it; box.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+                    main.removeCallbacks(lifting)   // 前の切り替えの幕上げが残っていても、ここで取り消す
+                    main.removeCallbacks(lifted)
+                    v.cover(shownWork, new)
+                    shownWork = new
+                    if (ready && !covering) {
+                        covering = true   // この後の applyState で音も絞る
+                        main.postDelayed(covered, Veil.COVER + 60)
+                    } else if (!covering) {
+                        covered.run()   // まだ前の読み込みの途中。幕は下りているので、すぐ次へ
+                    }
+                }
+            }
+            applyState()
+        }
+
+        /** 幕が下りた。同じ WebView に次のページを読み込む（作り直すと、その間だけ粒の動きが引っかかる） */
+        private val covered = Runnable {
+            covering = false
+            main.removeCallbacks(lifting)
+            main.postDelayed(lifting, 90_000)   // 描けたという知らせが来なくても、いつまでも隠さない（早すぎると、まだ黒い画面が見える）
+            if (Settings.page(prefs) == page) {
+                applyState()   // 元の作品へ戻された。絞った音も戻す
+                if (ready) lift(0)
+            } else web?.let {
+                ready = false
+                page = Settings.page(prefs)
+                Log.i(TAG, "load $page")
+                it.loadUrl(BASE + page)
+            }
+        }
+        private val lifting = Runnable {
+            veil?.lift()
+            main.postDelayed(lifted, Veil.LIFT + 100)
+        }
+        private val lifted = Runnable {
+            veil?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                Log.i(TAG, "veil off")
+                watchPicture(300)
+            }
+            veil = null
+        }
+
+        private fun lift(wait: Long) {
+            if (veil == null || covering) return
+            main.removeCallbacks(lifting)
+            main.postDelayed(lifting, wait)
+        }
+
+        /** 見えなくなったら、演出は途中でやめる。まだ替えていなければ、次に見えたときに新しい作品で始める */
+        private fun settle() {
+            listOf(covered, lifting, lifted).forEach(main::removeCallbacks)
+            covering = false
+            lifted.run()
+            shownWork = Settings.work(prefs)
+            if (web != null && Settings.page(prefs) != page) dropWeb()
+        }
+
+
+        private val turner = Runnable { tick() }
+
+        /** 物語のローテーション。見えている間だけ時間を見る（確認画面では替えない） */
+        private fun tick() {
+            val wait = if (alive && isVisible && !isPreview && charge != Settings.Power.STILL) Settings.turn(prefs, System.currentTimeMillis()) else null
+            main.removeCallbacks(turner)
+            if (wait != null) main.postDelayed(turner, wait + 50)
+        }
+
+        /** 伝えられたら true */
+        fun run(js: String): Boolean {
+            if (ready && active) web?.evaluateJavascript("window.Ginga&&Ginga.$js", null)
+            return ready && active
+        }
+
+        fun chooseView(view: String): Boolean {
+            if (active) prefs.edit().putString(if (Settings.isCover(width, height)) "viewCover" else "viewMain", view).apply()
+            return active
+        }
+
+        /** 暗い壁紙だと伝え、ホームの文字を白くしてもらう */
+        override fun onComputeColors() = Settings.work(prefs).run {
+            fun c(rgb: Int) = Color.valueOf(rgb or (0xFF shl 24))
+            WallpaperColors(c(deep), c(line), c(lamp))
+        }
+
+        override fun onDestroy() {
+            alive = false
+            engines -= this
+            watchBattery(false)
+            watchLean(false)
+            main.removeCallbacksAndMessages(null)
+            unregisterReceiver(watch)
+            prefs.unregisterOnSharedPreferenceChangeListener(this)
+            detach()
+            dropWeb()
+            audio.unregisterAudioPlaybackCallback(others)
+            super.onDestroy()
+        }
+
+        private fun dropWeb(dead: Boolean = false) {
+            val view = web ?: return
+            val quiet = dead || !ready
+            web = null
+            ready = false
+            (view.parent as? ViewGroup)?.removeView(view)
+            if (quiet) return view.destroy()
+            view.evaluateJavascript("window.Ginga&&Ginga.pause()", null)
+            // 壁紙の終了（onDestroy）が main の予約を全部消しても、これだけは必ず済ませる
+            Handler(Looper.getMainLooper()).postDelayed({ view.destroy() }, HUSH)
+        }
+
+        /** 最後の手段。画面も WebView も捨てて、最初から作る */
+        private fun rebuild() {
+            Log.i(TAG, "rebuild")
+            dropWeb()
+            detach()
+            attachSoon()
+        }
+
+        /** 画面を用意する。捨てた直後なら、後片付けが済むまで間を空ける */
+        private fun attachSoon(wait: Long = releasedAt + GAP - SystemClock.uptimeMillis()) {
+            main.removeCallbacks(attaching)
+            if (wait > 0) main.postDelayed(attaching, wait) else attaching.run()
+        }
+        private val attaching = Runnable {
+            val surface = surfaceHolder.surface
+            if (alive && stage == null && width > 0 && surface.isValid) attach(surface, width, height)
+        }
+
+        private fun attach(surface: Surface, w: Int, h: Int) {
+            cut = false
+            if (web != null) watchPicture()
+            try {
+                val vd = getSystemService(DisplayManager::class.java).createVirtualDisplay(
+                    "ginga", w, h, resources.displayMetrics.densityDpi, surface,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+                ) ?: error("createVirtualDisplay returned null")
+                display = vd
+                present(vd)
+            } catch (e: Exception) {
+                giveUp(e)
+            }
+        }
+
+        /** 仮想ディスプレイに窓を張り、WebView を載せる */
+        private fun present(vd: VirtualDisplay) {
+            val box = FrameLayout(this@GingaWallpaper).apply { setBackgroundColor(NIGHT) }
+            stage = box
+            screen = Presentation(this@GingaWallpaper, vd.display, R.style.WallpaperScreen).apply {
+                window?.addFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                )
+                setContentView(box)
+                setOnDismissListener { if (screen === it) closed() }
+                show()
+            }
+            applyState()
+        }
+
+        /**
+         * 古い Android（11 まで）は、大きさが変わると窓を勝手に閉じる。前の大きさを画面ごとに覚えていて、
+         * 同じ仮想ディスプレイに張り直してもすぐまた閉じるので、この世代だけは間を空けて仮想ディスプレイから作り直す
+         */
+        private fun closed() {
+            Log.i(TAG, "window closed, remake")
+            detach()
+            if (isVisible) attachSoon()   // 見えていなければ、次に見えたときに作る
+        }
+
+        /** 見えている間だけ、間を空けて試し直す。見えていなければ、次に見えたときに試す */
+        private fun giveUp(e: Exception) {
+            Log.e(TAG, "壁紙の画面を用意できませんでした", e)
+            detach()
+            if (isVisible) attachSoon(3000)
+        }
+
+        /** WebView を（無ければ作って）今の画面に載せる。見えないうちは作らない */
+        private fun mount(): WebView? {
+            val box = stage
+            if (box == null || waiting || (web == null && !isVisible)) return web
+            return try {
+                val view = web ?: newWebView().also { web = it }
+                if (view.parent !== box) {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    box.addView(view, 0, FrameLayout.LayoutParams(-1, -1))   // 幕より下へ
+                }
+                view
+            } catch (e: Exception) {
+                // WebView 本体の更新中などは作れないことがある
+                Log.e(TAG, "WebView を用意できませんでした", e)
+                retryLater(dead = false)
+                null
+            }
+        }
+
+        private val again = Runnable { waiting = false; applyState() }
+
+        /** 1回目はすぐ、続けて失敗したら間隔を延ばしながら作り直す */
+        /** dead=描画プロセスごと落ちた。生きているなら、音を絞りきってから捨てる（途中で切ると大きな音がする） */
+        private fun retryLater(dead: Boolean) {
+            dropWeb(dead)
+            waiting = true
+            main.removeCallbacks(again)
+            main.postDelayed(again, RETRY[crashes++.coerceAtMost(RETRY.size - 1)])
+        }
+
+        // 載せ替えた WebView が、まれに前の大きさのまま残ったり、何も映さなくなったりする（中の JS は動いている）。
+        // 実際に出ている絵を見て、おかしければ大きさを少し動かして描き直させ、それでも駄目なら作り直す
+        private var looks = 0
+        private var remade = false
+        private val looking = Runnable { look() }
+
+        private fun watchPicture(wait: Long = 900) {
+            looks = 0
+            main.removeCallbacks(looking)
+            main.postDelayed(looking, wait)
+        }
+
+        private fun look() {
+            val view = web ?: return
+            if (!active || !ready || veil != null) return   // 次に見えたとき・幕が上がったときに改めて見る
+            view.evaluateJavascript("innerWidth/innerHeight") { got ->
+                if (web !== view || !active || height == 0) return@evaluateJavascript
+                val want = width.toFloat() / height
+                val page = got?.toFloatOrNull() ?: want
+                if (kotlin.math.abs(page / want - 1) > .03f) fix(view, "size $page / $want")
+                else copy { a ->
+                    if (flat(a, 41, 0) || flat(a, 0, 41)) fix(view, "blank")
+                    else if (charge != Settings.Power.STILL) main.postDelayed({
+                        // 景色はいつもどこかが動いている。まったく同じなら止まっている
+                        if (web === view && active && veil == null && charge != Settings.Power.STILL) copy { b -> if (a.sameAs(b)) fix(view, "frozen") }
+                    }, 4000)   // 描くのが重い瞬間を、止まったと間違えないだけ待つ
+                }
+            }
+        }
+
+        private fun fix(view: WebView, why: String) {
+            Log.w(TAG, "picture: $why looks=$looks remade=$remade")
+            if (looks++ < 2) {
+                view.layoutParams = FrameLayout.LayoutParams(-1, (height - 2).coerceAtLeast(1))
+                main.postDelayed({ view.layoutParams = FrameLayout.LayoutParams(-1, -1) }, 120)
+                main.postDelayed(looking, 1500)
+            } else if (!remade) {
+                rebuild()
+                remade = true   // 次に画面が変わるまで、作り直すのは1回だけ
+            } else if (why == "blank") {
+                blind = true    // 作り直しても同じなら、この端末では絵を読み取れないだけ。以後は見ない
+            }
+        }
+
+        /** いま描けている絵を、小さく写し取る（届いた先の面は、仮想ディスプレイが相手だと読めない） */
+        private fun copy(then: (Bitmap) -> Unit) {
+            val window = screen?.window ?: return
+            if (blind) return
+            val b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            try {
+                PixelCopy.request(window, b, { if (it == PixelCopy.SUCCESS) then(b) else Log.w(TAG, "picture: copy failed $it") }, main)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "picture: ${e.message}")   // まだ1度も描かれていない
+            }
+        }
+
+        /** その範囲が、濃淡のまったく無い暗い一色なら true（本物の景色には必ず濃淡がある）。影で暗くしているときは濃淡も縮むので、完全な一色だけを数える */
+        private fun flat(b: Bitmap, x0: Int, y0: Int): Boolean {
+            val even = if (Settings.text(prefs, "shadeAt", "0") == "0") 2 else 0
+            val lo = intArrayOf(255, 255, 255)
+            val hi = intArrayOf(0, 0, 0)
+            for (x in x0 until b.width) for (y in y0 until b.height) {
+                val c = b.getPixel(x, y)
+                for (i in 0..2) { val v = c shr (16 - 8 * i) and 255; lo[i] = minOf(lo[i], v); hi[i] = maxOf(hi[i], v) }
+            }
+            return hi.max() < 48 && (0..2).all { hi[it] - lo[it] <= even }
+        }
+
+        private fun detach() {
+            settle()
+            stage?.removeAllViews()
+            stage = null
+            screen.also { screen = null }?.dismiss()
+            display?.let { it.surface = null; it.release(); releasedAt = SystemClock.uptimeMillis() }
+            display = null
+            applyState()
+        }
+
+        /** 見えていない間は描画と音を止める（電池のため）。設定もここで伝える */
+        private fun applyState() {
+            if (!alive) return
+            if (isVisible && crashes == 0) waiting = false
+            val run = active
+            if (sounding) soundedAt = SystemClock.uptimeMillis()
+            val still = charge == Settings.Power.STILL
+            val saving = power.isPowerSaveMode && Settings.on(prefs, "saver", true)
+            sounding = run && !still && soundAllowed()
+            watchLean(run && !still && !saving && Settings.text(prefs, "tilt", "${Settings.TILT}") != "0")
+            if (run) ControlWidget.show(this@GingaWallpaper, viewName = Settings.view(prefs, width, height))
+            val view = mount() ?: return
+            if (run) view.onResume()
+            if (!ready) return
+            val o = Settings.toJson(prefs, width, height, power.isPowerSaveMode, sounding && !covering, charge)
+            view.evaluateJavascript("window.Ginga&&(Ginga.wall($o),Ginga.${if (run) "resume" else "pause"}())") {
+                // JS が止まり、音も絞りきってから WebView を休ませる（途中で切るとブツッと鳴る）
+                if (!run) main.postDelayed({ if (web === view && !active) view.onPause() }, HUSH)
+            }
+            if (run) pending?.let { (at, act) ->
+                pending = null
+                if (SystemClock.uptimeMillis() - at < 60_000) act(this)
+            }
+        }
+
+        /** 鳴らしてよいか。マナーモード・通話中・ほかの音楽の再生中は鳴らさない */
+        private fun soundAllowed() = Settings.on(prefs, "sound", false) && !yielded &&
+            audio.ringerMode == AudioManager.RINGER_MODE_NORMAL && audio.mode == AudioManager.MODE_NORMAL &&
+            // 開閉で一瞬止めた直後は、まだ残っている自分の音をほかの音楽と取り違えない
+            (SystemClock.uptimeMillis() - soundedAt < 3000 || !audio.isMusicActive)
+
+        @SuppressLint("SetJavaScriptEnabled") // 読み込むのは同梱のファイルだけ。通信の権限も持たない
+        private fun newWebView() = WebView(this@GingaWallpaper).apply {
+            ready = false
+            setBackgroundColor(NIGHT)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            isHapticFeedbackEnabled = false
+            isLongClickable = false
+            settings.javaScriptEnabled = true
+            settings.textZoom = 100
+            settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    Log.i(TAG, "js ${m.messageLevel()} ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    // 駅を発つたびに main.js が知らせる
+                    m.message().removePrefix("ginga:stop=").toIntOrNull()?.let { if (active && web === this@apply && page == Settings.page(prefs)) ControlWidget.show(this@GingaWallpaper, stop = it) }
+                    // resume を伝えるまで描かないので、ready の後の知らせなら新しいページのもの
+                    if (ready && web === this@apply && m.message().startsWith("ginga:drawn")) main.post {
+                        lift(200)
+                        watchPicture(3000)
+                    }
+                    // WebGL が途切れたときも、描画プロセスが落ちたときと同じ手順（回数の上限つき）で作り直す
+                    if (m.message() == "ginga:context-lost") main.post { if (web === this@apply) retryLater(dead = false) }
+                    return true
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (web !== view || !url.endsWith(page)) return
+                    ready = true
+                    applyState()
+                    // しばらく無事に動いたら、失敗の回数を数え直す
+                    main.postDelayed({ if (web === view) crashes = 0 }, 60_000)
+                }
+
+                // メモリ不足などで描画プロセスが落ちたら、壁紙ごと落ちないように作り直す
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    Log.w(TAG, "描画プロセスが終了 crash=${detail.didCrash()}")
+                    if (web === view) retryLater(dead = true) else view.destroy()
+                    return true
+                }
+            }
+            page = Settings.page(prefs)
+            loadUrl(BASE + page)
+        }
+    }
+
+    companion object {
+        private const val TAG = "Ginga"
+        private const val BASE = "file:///android_asset/ginga/"
+        private var blind = false
+        private val engines = mutableSetOf<GingaEngine>()
+
+        /** 操作盤（ControlWidget）から、動いている壁紙へ伝える */
+        fun command(js: String) = send { it.run(js) }
+
+        /** いま出ている画面（カバーかメイン）の眺める場所を変え、設定にも残す */
+        fun setView(view: String) = send { it.chooseView(view) }
+
+        /** 準備中で受け取れなかった操作。描き始めたら実行する */
+        private var pending: Pair<Long, (GingaEngine) -> Boolean>? = null
+
+        private fun send(act: (GingaEngine) -> Boolean) {
+            pending = if (engines.toList().map(act).any { it }) null else SystemClock.uptimeMillis() to act
+        }
+
+        /** 作り直しまでの間隔（ミリ秒）。使い切ったら最後の間隔で続ける */
+        private val RETRY = longArrayOf(300, 3000, 8000, 20_000, 60_000)
+
+        private val NIGHT = Color.rgb(4, 8, 20)
+
+        /** 音を絞りきるまで待つ時間（sound.js の hold より長く） */
+        private const val HUSH = 500L
+        private const val GAP = 800L    // 仮想ディスプレイを捨ててから、同じ面に次を作るまでの間
+
+        /** 変わったら、ローテーションの時間を見直す設定 */
+        private val TURNERS = setOf("rotate", "favs", "turnAt", "work", "battery")
+
+        /** 壁紙の音が譲る相手。通知音や操作音では止めない */
+        private val LOUD = setOf(
+            AudioAttributes.USAGE_UNKNOWN, AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME,
+            AudioAttributes.USAGE_VOICE_COMMUNICATION, AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+            AudioAttributes.USAGE_ALARM, AudioAttributes.USAGE_ASSISTANT,
+            AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
+        )
+    }
+}

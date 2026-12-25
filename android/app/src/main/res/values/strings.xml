@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">物語の窓</string>
+    <string name="description">十一の物語が、光の線と粒で夜の水辺を進みます。触ると、水に波紋が広がり、空に星が流れます。</string>
+    <string name="no_picker">この端末では、壁紙の設定画面を開けませんでした。</string>
+    <string name="widget_description">停車場・眺める場所・出発・物語の切り替え。絵柄は選んだ物語に合わせて変わります</string>
+    <string name="widget_clock_description">時計と日付、出発、物語の切り替え。色と絵柄は選んだ物語に合わせて変わります</string>
+    <string name="widget_story_description">前の物語・次の物語へ替えるだけの小さい操作盤</string>
+    <string name="widget_go_description">次の停車場へ出発するだけの、いちばん小さい操作盤</string>
+    <string name="no_pin">ホーム画面を長押しして「ウィジェット」から「物語の窓」を選んでください。</string>
+    <string name="widget_no_wallpaper">先にアプリ「物語の窓」を開いて、壁紙に設定してください</string>
+</resources>

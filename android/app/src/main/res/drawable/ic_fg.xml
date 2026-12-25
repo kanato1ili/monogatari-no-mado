@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M37,70V45a17,17 0,0 1,34 0V70z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="28" android:endX="54" android:endY="70" android:startColor="#26337A" android:endColor="#8E6BB0" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFF3D0" android:pathData="M57.5,35.5a8.6,8.6 0,1 0,7.6 12.6a7.2,7.2 0,0 1,-7.6 -12.6z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M45,38.6L45.82,41.18L48.4,42L45.82,42.82L45,45.4L44.18,42.82L41.6,42L44.18,41.18zM62.5,55.6L63.08,57.42L64.9,58L63.08,58.58L62.5,60.4L61.92,58.58L60.1,58L61.92,57.42zM47,53.8L47.41,55.09L48.7,55.5L47.41,55.91L47,57.2L46.59,55.91L45.3,55.5L46.59,55.09z" />
+    <path android:fillColor="#141B4A" android:pathData="M37,64q8,-5 17,-1.5q9,3 17,-2V70H37z" />
+    <path android:fillColor="#FFC27A" android:pathData="M35.4,70V45a18.6,18.6 0,0 1,37.2 0V70h-2.4V45a16.2,16.2 0,0 0,-32.4 0V70z" />
+    <path android:pathData="M54,69.5C49,64.5 39,63.5 30.5,66V79.5C39,77 49,78 54,82.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="64" android:endX="54" android:endY="82" android:startColor="#FFF6E2" android:endColor="#F3CF98" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,69.5C59,64.5 69,63.5 77.5,66V79.5C69,77 59,78 54,82.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="64" android:endX="54" android:endY="82" android:startColor="#FFFBF0" android:endColor="#FFDDAA" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#C08A55" android:pathData="M34.5,69.6q9,-1.6 15.5,2.2v1.3q-6.5,-3.8 -15.5,-2.2zM34.5,73.6q9,-1.6 15.5,2.2v1.3q-6.5,-3.8 -15.5,-2.2zM73.5,69.6q-9,-1.6 -15.5,2.2v1.3q6.5,-3.8 15.5,-2.2zM73.5,73.6q-9,-1.6 -15.5,2.2v1.3q6.5,-3.8 15.5,-2.2z" />
+</vector>
