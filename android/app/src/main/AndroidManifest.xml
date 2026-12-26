@@ -42,7 +42,7 @@
         <receiver
             android:name=".ControlWidget"
             android:exported="false"
-            android:label="物語の窓 操作盤">
+            android:label="場面・視点・物語">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -52,7 +52,7 @@
         <receiver
             android:name=".ClockWidget"
             android:exported="false"
-            android:label="物語の窓 時計つき">
+            android:label="時計と物語">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -62,7 +62,7 @@
         <receiver
             android:name=".StoryWidget"
             android:exported="false"
-            android:label="物語の窓 前後の物語">
+            android:label="物語の切り替え">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -72,7 +72,7 @@
         <receiver
             android:name=".GoWidget"
             android:exported="false"
-            android:label="物語の窓 出発だけ">
+            android:label="次の場面へ">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -82,7 +82,7 @@
         <receiver
             android:name=".FullWidget"
             android:exported="false"
-            android:label="物語の窓 全部入り">
+            android:label="全部入り">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -92,7 +92,7 @@
         <receiver
             android:name=".SceneWidget"
             android:exported="false"
-            android:label="物語の窓 場面と視点">
+            android:label="場面と視点">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -102,11 +102,21 @@
         <receiver
             android:name=".DateWidget"
             android:exported="false"
-            android:label="物語の窓 日付と時刻">
+            android:label="日付と時刻">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_date" />
+        </receiver>
+
+        <receiver
+            android:name=".PlaceWidget"
+            android:exported="false"
+            android:label="いまの場面">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_place" />
         </receiver>
     </application>
 </manifest>

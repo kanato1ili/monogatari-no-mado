@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- いまの場面の場所だけ。見るだけの絵で、押しどころは無い -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <!-- 2枚を交互に使い、絵が変わるたびに溶け合わせる（動かすのはホームアプリ） -->
+    <ViewFlipper android:id="@+id/art" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="yes" android:animateFirstView="false" android:inAnimation="@anim/widget_in" android:outAnimation="@anim/widget_out">
+        <ImageView android:id="@+id/art0" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+        <ImageView android:id="@+id/art1" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+    </ViewFlipper>
+</FrameLayout>

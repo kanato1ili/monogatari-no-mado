@@ -24,7 +24,7 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
-            <FrameLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="70" android:background="@drawable/widget_press" android:contentDescription="物語の窓を開く" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="70" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="30" android:orientation="horizontal">
                 <FrameLayout android:id="@+id/story_prev" style="@style/Tap" android:contentDescription="前の物語へ" />
                 <FrameLayout android:id="@+id/story_next" style="@style/Tap" android:contentDescription="次の物語へ" />

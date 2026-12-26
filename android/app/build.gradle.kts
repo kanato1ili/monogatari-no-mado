@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         // CI では実行番号を使い、ビルドごとに増やす（上書き更新できるように）
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "3.2"
+        versionName = "3.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

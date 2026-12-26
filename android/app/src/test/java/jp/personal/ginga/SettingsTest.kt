@@ -71,6 +71,23 @@ class SettingsTest {
         assertNull(Settings.greet(true, true, true, false, true))
     }
 
+    /** 影: 下から low%・上から high% で消え、外側ほど濃い。初期値は 3.2 までの見た目に近い */
+    @Test
+    fun shadow() {
+        fun at(y: Float, low: Int, high: Int = 0) = Settings.shadow(y, low, high)
+        assertEquals(listOf(0f, 0f, 0f), listOf(0f, .5f, 1f).map { at(it, 0) })
+        for (low in 10..90 step 10) {
+            assertEquals(1f, at(0f, low), .001f)
+            assertEquals(0f, at(low / 100f + .001f, low), .001f)
+            assertTrue((0..99).all { at(it / 100f, low) >= at((it + 1) / 100f, low) })
+            for (y in 0..10) assertEquals(at(y / 10f, low), at(1 - y / 10f, 0, low), .001f)
+        }
+        assertEquals(1f, at(.11f, Settings.LOW), .02f)
+        assertEquals(1f, at(.39f, Settings.HALF), .02f)
+        assertEquals(1f, at(1f, Settings.LOW, Settings.HIGH), .001f)
+        assertEquals(0f, at(.5f, Settings.LOW, Settings.HIGH), .001f)
+    }
+
     @Test
     fun coverAndMain() {
         for ((w, h) in listOf(1080 to 2520, 1248 to 1972, 2520 to 1080, 1972 to 1248)) assertTrue("$w x $h", Settings.isCover(w, h))

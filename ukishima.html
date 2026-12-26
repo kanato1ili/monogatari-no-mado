@@ -94,7 +94,7 @@ const ss=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)};
 /* 壁紙アプリとのつなぎ（main.js と同じ約束）。?app=アプリの中、#wallpaper=文字なしの壁紙、q=負荷1〜10 */
 const APP=/[?&]app\b/.test(location.search),WALL=location.hash==='#wallpaper',LEVEL=clamp(parseInt((location.search.match(/q=(\d+)/)||[])[1]||5,10),1,10);
 const LVPX=[.32,.50,.42,.58,.78,1.0,1.3,1.7,2.2,3.0][LEVEL-1]*1e6; // 描く画素数の上限
-const O={tilt:0,clock:false,eco:false,still:false,shade:0,shadeAt:0,now:0,turn:true,stop:-1,every:75,bright:1,speed:1,meteor:1,fps:WALL&&LEVEL<3?30:60};
+const O={tilt:0,clock:false,eco:false,still:false,shade:0,shadeLow:0,shadeHigh:0,now:0,turn:true,stop:-1,every:75,bright:1,speed:1,meteor:1,fps:WALL&&LEVEL<3?30:60};
 if(WALL)document.documentElement.classList.add('wall');
 const calm=!WALL&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 const phone=WALL?LEVEL<10:matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<900;
@@ -549,7 +549,7 @@ vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec2 c=vU-.5;vec3 s;if(ab>.001){s=vec3(texture2D(t,vU+c*ab).r,texture2D(t,vU).g,texture2D(t,vU-c*ab).b);}else s=texture2D(t,vU).rgb;
 s+=texture2D(b,vU).rgb*.105+texture2D(ry,vU).rgb*ra;s*=ex;float v=dot(c*vec2(.95,1.05),c*vec2(.95,1.05));s*=1.-.62*smoothstep(.10,.72,v*1.9);
 s=aces(s*.82);float l=dot(s,vec3(.3,.59,.11));s=mix(vec3(l),s,1.14);s=mix(s,s*s*(3.-2.*s),.22);s=pow(max(s,0.),vec3(1./2.2));
-float g=fract(sin(dot(gl_FragCoord.xy+fract(ti)*61.,vec2(12.9898,78.233)))*43758.5453);s+=(g-.5)*.022;if(sh.x>0.){float y=vU.y,m=sh.y>1.5&&sh.y<2.5?1.-smoothstep(.40,.70,y):1.-smoothstep(.12,.32,y);if(sh.y>2.5)m=max(m,smoothstep(.66,.88,y));s*=1.-sh.x*m;}gl_FragColor=vec4(s*br,1.);}`,pu({sh:{value:new T3.Vector2()},br:{value:1},ry:{value:null},ex:{value:1},ti:{value:0},ab:{value:0},ra:{value:.5},tint:{value:V(1,1,1)}}));
+float g=fract(sin(dot(gl_FragCoord.xy+fract(ti)*61.,vec2(12.9898,78.233)))*43758.5453);s+=(g-.5)*.022;if(sh.x>0.){ float a=floor(sh.y)*.01,b=fract(sh.y)*10.,m=0.; if(a>0.)m=1.-smoothstep(max(a*.74-.12,0.),a,vU.y); if(b>0.)m=max(m,1.-smoothstep(max(b*.74-.12,0.),b,1.-vU.y)); s*=1.-sh.x*m; }gl_FragColor=vec4(s*br,1.);}`,pu({sh:{value:new T3.Vector2()},br:{value:1},ry:{value:null},ex:{value:1},ti:{value:0},ab:{value:0},ra:{value:.5},tint:{value:V(1,1,1)}}));
 const pass=(m,rt)=>{fsQ.material=m;R.setRenderTarget(rt);R.render(fsS,fsC)};
 
 /* ───────── 状態 ───────── */
@@ -584,7 +584,7 @@ function render(){
  src=dn[BL-1].texture;for(let i=BL-2;i>=0;i--){pUp.uniforms.t.value=src;pUp.uniforms.b.value=dn[i].texture;pUp.uniforms.px.value.set(1/dn[i+1].width,1/dn[i+1].height);pUp.uniforms.k.value=1.0;pass(pUp,up[i]);src=up[i].texture}
  const m=mdir.clone().multiplyScalar(900).add(cam.position).project(cam),fwd=cam.getWorldDirection(V(0,0,0)).dot(mdir),vis=ss(.45,.8,fwd);
  pRay.uniforms.m.value.set(m.x*.5+.5,m.y*.5+.5,0);pRay.uniforms.k.value=cam.aspect;pRay.uniforms.first.value=1;pRay.uniforms.t.value=rtM.texture;pass(pRay,ry[0]);pRay.uniforms.first.value=0;pRay.uniforms.t.value=ry[0].texture;pass(pRay,ry[1]);
- const o=pOut.uniforms;o.t.value=rtM.texture;o.b.value=up[0].texture;o.ry.value=ry[1].texture;o.ti.value=time;o.ra.value=.24*vis;o.ab.value=calm?0:.012*U.uBst.value.y*Math.exp(-U.uBst.value.x*2.4)+.004*U.uChg.value;o.br.value=O.bright;o.sh.value.set(O.shade,O.shadeAt);o.ex.value=mix(.94,1.12,ss(0,.4,night))+.12*U.uChg.value;pass(pOut,null)}
+ const o=pOut.uniforms;o.t.value=rtM.texture;o.b.value=up[0].texture;o.ry.value=ry[1].texture;o.ti.value=time;o.ra.value=.24*vis;o.ab.value=calm?0:.012*U.uBst.value.y*Math.exp(-U.uBst.value.x*2.4)+.004*U.uChg.value;o.br.value=O.bright;o.sh.value.set(O.shade,O.shadeLow+O.shadeHigh*.001);o.ex.value=mix(.94,1.12,ss(0,.4,night))+.12*U.uChg.value;pass(pOut,null)}
 
 /* ───────── 音 ───────── */
 let AC=null,on=false,held=false,out,vol=.8,stopT,mas,wet,wind,windG,bug,buf={};

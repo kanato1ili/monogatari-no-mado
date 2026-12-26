@@ -66,6 +66,7 @@ object WidgetArt {
                 shade(g, f, k, wDp, hDp)
                 if (sample) clock(g, f, k, wDp, hDp)
             }
+            Panel.PLACE -> Pen(g, f, k, wDp, hDp, here, wDp, hDp * .52f, 12f, minOf(wDp / 6 * .15f, hDp * .14f, 12f)).small(kind, sample)
             Panel.CLOCK -> (wDp - GO_DP).let { l -> Pen(g, f, k, wDp, hDp, here, l, hDp * .635f, minOf(16f, hDp * .125f), minOf(l / 6 * .14f, hDp * .046f, 8f)).small(kind, sample) }
             else -> Pen(g, f, k, wDp, hDp, here, wDp, hDp * .28f, minOf(20f, hDp * .25f), minOf(wDp / 6 * .13f, hDp * .085f, 8f)).small(kind, sample)
         }
@@ -655,6 +656,7 @@ object WidgetArt {
             if (kind == Panel.GO) return go(w / 2, h / 2, minOf(w, h) * .35f)
             glow(w / 2, h / 2, w / 2, h / 2, NIGHT, 120)
             road()
+            if (kind == Panel.PLACE) return
             if (kind == Panel.STORY) return story(h * .72f, minOf(15f, h * .17f))
             if (sample) {
                 write("21:08", left / 2, h * .19f, h * .27f, 0xFFFFFF)

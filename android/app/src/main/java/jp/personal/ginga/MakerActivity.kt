@@ -116,12 +116,12 @@ class MakerActivity : AppCompatActivity() {
         list.parts("空と水の色", { COLORS.getValue(it.id) }, { recipe.colors }) { recipe = recipe.copy(colors = it) }
         list.parts("音", { SOUNDS.getValue(it.id) }, { recipe.sound }, reload = false) { recipe = recipe.copy(sound = it) }
         title = field(list, "題（${Recipe.TITLE}字まで）", recipe.title, "名のない物語", 1).apply { filters = arrayOf(InputFilter.LengthFilter(Recipe.TITLE)) }
-        words = field(list, "言葉（1行16字、4行まで。書かなければ、もとの物語の一節）", recipe.words.replace("/", "\n"), "", 4)
-        list.addView(label("題と言葉は、設定の「題と物語の一節を出す」を入れると壁紙に現れます", 12.5f, DIM).apply { setPadding(0, dp(6), 0, dp(14)) })
-        list.addView(button(if (isNew) "この物語をしまう" else "直した内容でしまう", true) { save() }, LinearLayout.LayoutParams(-1, dp(56)))
-        if (!isNew) list.addView(button("この物語を消す", false) {
-            AlertDialog.Builder(this).setMessage("「${recipe.title}」を消しますか？ もとには戻せません")
-                .setPositiveButton("消す") { _, _ -> remove() }.setNegativeButton("やめる", null).show()
+        words = field(list, "言葉（1行16字、4行まで。書かなければ、元の物語の一節）", recipe.words.replace("/", "\n"), "", 4)
+        list.addView(label("題と言葉は、設定の「題と物語の一節を表示する」をオンにすると、壁紙に出ます", 12.5f, DIM).apply { setPadding(0, dp(6), 0, dp(14)) })
+        list.addView(button(if (isNew) "この物語を保存する" else "変更を保存する", true) { save() }, LinearLayout.LayoutParams(-1, dp(56)))
+        if (!isNew) list.addView(button("この物語を削除する", false) {
+            AlertDialog.Builder(this).setMessage("「${recipe.title}」を削除しますか？ 元には戻せません")
+                .setPositiveButton("削除する") { _, _ -> remove() }.setNegativeButton("やめる", null).show()
         }, LinearLayout.LayoutParams(-1, dp(56)))
         val root = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -204,7 +204,7 @@ class MakerActivity : AppCompatActivity() {
             (web ?: newWeb().also { web = it; stage?.addView(it, 0, FrameLayout.LayoutParams(-1, -1)) }).loadUrl(BASE_URL + next)
         } catch (e: Exception) {
             Log.e(TAG, "見本を用意できませんでした", e)
-            note?.text = "見本を出せませんでした。選んだ内容はそのまま、しまえます"
+            note?.text = "見本を出せませんでした。選んだ内容は、このまま保存できます"
         }
     }
 
@@ -229,7 +229,7 @@ class MakerActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 dropWeb()
                 this@MakerActivity.url = ""
-                note?.text = "見本を出せませんでした。選んだ内容はそのまま、しまえます"
+                note?.text = "見本を出せませんでした。選んだ内容は、このまま保存できます"
                 note?.visibility = View.VISIBLE
                 return true
             }
@@ -244,7 +244,7 @@ class MakerActivity : AppCompatActivity() {
         v.destroy()
     }
 
-    /* ── しまう・消す ── */
+    /* ── 保存・削除 ── */
 
     private fun save() {
         val r = current().let { it.copy(title = Recipe.tidyTitle(it.title)) }

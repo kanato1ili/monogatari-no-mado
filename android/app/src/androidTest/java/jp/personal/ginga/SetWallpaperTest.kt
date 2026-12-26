@@ -6,16 +6,19 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class SetWallpaperTest {
@@ -55,6 +58,18 @@ class SetWallpaperTest {
             assertEquals("front", getString("view"))
             assertEquals(30, getInt("fps"))
         }
+        // アイコンの後ろの影。3.2 までの「下半分」(2) は、見た目を変えずに「下」の70%へ移る
+        fun shade() = JSONObject(Settings.toJson(p, 1080, 2520, powerSave = false, sound = false)).run { listOf(getInt("shadeLow"), getInt("shadeHigh"), (getDouble("shade") * 100).roundToInt()) }
+        for ((at, want) in listOf("0" to listOf(0, 0, 0), "1" to listOf(32, 0, 50), "2" to listOf(70, 0, 50), "3" to listOf(32, 34, 50), "4" to listOf(0, 34, 50))) {
+            p.edit().putString("shadeAt", at).commit()
+            assertEquals(at, want, shade())
+        }
+        p.edit().putString("shadeAt", "2").commit()
+        Settings.tidy(p)
+        assertEquals("1", Settings.text(p, "shadeAt", ""))
+        assertEquals(listOf(70, 0, 50), shade())
+        p.edit().putString("shadeAt", "3").putInt("shadeLow", 55).putInt("shadeHigh", 20).putInt("shade", 80).commit()
+        assertEquals(listOf(55, 20, 80), shade())
         // 1.0 の頃の設定と、知らない値
         for ((old, new) in listOf("low" to 2, "mid" to 5, "high" to 9, "99" to 10, "?" to 5)) {
             p.edit().putString("load", old).commit()
@@ -76,7 +91,7 @@ class SetWallpaperTest {
     @Test
     fun drawWidget() = ins.runOnMainSync {
         val d = ctx.resources.displayMetrics.density
-        for ((n, k) in Works.all.withIndex()) for ((kind, wd, hd) in listOf(Triple(Panel.CONTROL, 360, 110), Triple(Panel.CLOCK, 360, 150), Triple(Panel.STORY, 340, 76), Triple(Panel.GO, 76, 76), Triple(Panel.FULL, 360, 200), Triple(Panel.SCENE, 360, 76), Triple(Panel.DATE, 220, 76))) {
+        for ((n, k) in Works.all.withIndex()) for ((kind, wd, hd) in listOf(Triple(Panel.CONTROL, 360, 110), Triple(Panel.CLOCK, 360, 150), Triple(Panel.STORY, 340, 76), Triple(Panel.GO, 76, 76), Triple(Panel.FULL, 360, 200), Triple(Panel.SCENE, 360, 76), Triple(Panel.DATE, 220, 76), Triple(Panel.PLACE, 340, 56))) {
             val v = ControlWidget.views(ctx, wd.toFloat(), hd.toFloat(), 1, k, kind = kind).apply(ctx, FrameLayout(ctx))
             val w = (wd * d).toInt()
             val h = (hd * d).toInt()
@@ -89,6 +104,17 @@ class SetWallpaperTest {
             if (kind.hasScenes) assertEquals(k.stops.size, listOf(R.id.stop0, R.id.stop1, R.id.stop2, R.id.stop3, R.id.stop4, R.id.stop5).count { v.findViewById<View>(it).visibility == View.VISIBLE })
             if (kind != Panel.DATE) assertTrue("${k.id} $kind の絵が見えない $lit", lit > 20)
             // 時刻の文字は、ホームに付くまで入らない。部品と書式、場所があることを見る
+            // 時計と日付のあたりを押しても、受け取る部品が無い（アプリが開かない）。次の場面へのボタンは受け取る
+            fun takes(x: Float, y: Float) = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0).let { e -> v.dispatchTouchEvent(e).also { e.recycle() } }
+            if (kind.hasTime) {
+                val right = if (kind == Panel.CLOCK) w - 88 * d else w.toFloat()   // 時計つきは、右端の88dpがボタン
+                val low = if (kind == Panel.DATE) h * .98f else if (kind == Panel.FULL) h * .39f else h * .49f
+                for (x in 1..9) for (y in 1..5) assertFalse("$kind の時計が押せる $x,$y", takes(right * x / 10, low * y / 5))
+            }
+            if (kind == Panel.PLACE) {   // 見るだけの種類は、どこを押しても何も受け取らない
+                for (x in 1..9) for (y in 1..5) assertFalse("$kind が押せる $x,$y", takes(w * x / 10f, h * y / 6f))
+            }
+            if (kind.hasGo) assertTrue("$kind の次へのボタンが押せない", takes(w - minOf(w, h, (88 * d).toInt()) / 2f, h * .7f))
             if (kind.hasTime) for ((id, f) in listOf(R.id.time0 to "H:mm", R.id.time1 to "H:mm", R.id.date0 to "M月d日 EEEE", R.id.date1 to "M月d日 EEEE")) v.findViewById<android.widget.TextClock>(id).let {
                 assertEquals(f, it.format24Hour.toString())
                 assertTrue("${k.id} $kind の時計に場所が無い", id == R.id.time1 || id == R.id.date1 || it.width > 0 && it.height > 0)   // 裏の1枚は並べられない
@@ -107,7 +133,27 @@ class SetWallpaperTest {
         ControlWidget.views(ctx, 360f, 110f, 1, Works["alice"], 1).reapply(ctx, v)
         assertEquals(1, flip.displayedChild)
         assertTrue(flip.getChildAt(0).animation != null && flip.getChildAt(1).animation != null)
-        assertEquals("落ちる", v.findViewById<View>(R.id.go).contentDescription)
+        assertEquals("次の場面へ（落ちる）", v.findViewById<View>(R.id.go).contentDescription)
+    }
+
+    /** 見るだけの種類も、場面が進むと絵と読み上げが変わること */
+    @Test
+    fun placeFollows() = ins.runOnMainSync {
+        val k = Works["taketori"]
+        try {
+            ControlWidget.show(ctx, stop = 1)
+            val v = ControlWidget.views(ctx, 340f, 56f, 1, k, 0, Panel.PLACE).apply(ctx, FrameLayout(ctx))
+            val flip = v.findViewById<android.widget.ViewFlipper>(R.id.art)
+            assertEquals("いまの場面、" + k.stops[1], flip.contentDescription.toString())
+            ControlWidget.show(ctx, stop = 2)
+            ControlWidget.views(ctx, 340f, 56f, 1, k, 1, Panel.PLACE).reapply(ctx, v)
+            assertEquals("いまの場面、" + k.stops[2], flip.contentDescription.toString())
+            assertEquals(1, flip.displayedChild)
+            fun art(id: Int) = (v.findViewById<android.widget.ImageView>(id).drawable as android.graphics.drawable.BitmapDrawable).bitmap
+            assertFalse("場面が進んでも絵が同じ", art(R.id.art0).sameAs(art(R.id.art1)))
+        } finally {
+            ControlWidget.show(ctx, stop = 0)
+        }
     }
 
     /** 物語の切り替えの幕（画像は人が見る） */

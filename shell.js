@@ -7,7 +7,7 @@ const Shell = (() => {
   const LEVEL = clamp(parseInt((location.search.match(/q=(\d+)/) || [])[1] || (WALL ? 5 : 7), 10), 1, 10);
   const PIXELS = [.32, .50, .42, .58, .78, 1.0, 1.3, 1.7, 2.2, 3.0][LEVEL - 1] * 1e6;   // 描く画素数の上限
   const CALM = !WALL && matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const O = { tilt: 0, clock: false, eco: false, still: false, shade: 0, shadeAt: 0, now: 0, turn: true, text: false, stop: -1, every: 75, bright: 1, speed: 1, meteor: 1, sound: 0, view: 'shore', fps: WALL && LEVEL < 3 ? 30 : 60 };
+  const O = { tilt: 0, clock: false, eco: false, still: false, shade: 0, shadeLow: 0, shadeHigh: 0, now: 0, turn: true, text: false, stop: -1, every: 75, bright: 1, speed: 1, meteor: 1, sound: 0, view: 'shore', fps: WALL && LEVEL < 3 ? 30 : 60 };
   const root = document.documentElement; if (WALL) root.classList.add('wall');
   // 壁紙の文字は、どの作品も上端の時計や電池の帯のすぐ下の、同じ高さから始める（作品側の top より優先）
   if (WALL) document.head.appendChild(document.createElement('style')).textContent = '.wall.text .ui{top:max(60px,calc(env(safe-area-inset-top,0px) + 16px))!important}.wall.text .ui>*{top:0!important}';
@@ -152,8 +152,9 @@ const Shell = (() => {
 
   return {
     O, WALL, APP, LEVEL, CALM, lean, sky, Sound, begin, clamp, ss, turn, rush, recheck, get cur() { return cur; }, get size() { return [W, H]; }, toggleSound() { volume(on ? 0 : .5); return on; },
-    /* 仕上げの最後に必ず通す: アイコンの後ろの影（shadeAt 1=下の段 2=下半分 3=上と下）と明るさ。uv は左下が 0,0 */
-    FIN: `uniform vec3 uFin; vec3 shellFin(vec3 c,vec2 uv){ if(uFin.x>0.){ float y=uv.y,m=uFin.y>1.5&&uFin.y<2.5?1.-smoothstep(.40,.70,y):1.-smoothstep(.12,.32,y); if(uFin.y>2.5)m=max(m,smoothstep(.66,.88,y)); c*=1.-uFin.x*m; } return c*uFin.z; }`,
-    fin(v) { return v.set(O.shade, O.shadeAt, O.bright); }
+    /* 仕上げの最後に必ず通す: アイコンの後ろの影と明るさ。uv は左下が 0,0。
+       影の範囲は、下から shadeLow%・上から shadeHigh% まで。2つを1つの数に詰めて渡す（整数=下、小数×1000=上） */
+    FIN: `uniform vec3 uFin; vec3 shellFin(vec3 c,vec2 uv){ if(uFin.x>0.){ float a=floor(uFin.y)*.01,b=fract(uFin.y)*10.,m=0.; if(a>0.)m=1.-smoothstep(max(a*.74-.12,0.),a,uv.y); if(b>0.)m=max(m,1.-smoothstep(max(b*.74-.12,0.),b,1.-uv.y)); c*=1.-uFin.x*m; } return c*uFin.z; }`,
+    fin(v) { return v.set(O.shade, O.shadeLow + O.shadeHigh * .001, O.bright); }
   };
 })();

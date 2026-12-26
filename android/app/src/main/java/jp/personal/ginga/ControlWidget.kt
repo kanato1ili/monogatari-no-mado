@@ -19,13 +19,14 @@ import android.widget.Toast
 
 /** ホームに置ける操作盤の種類。どれも同じ作品・同じ停車場を映し、いっしょに変わる */
 enum class Panel(val provider: Class<out ControlWidget>, val layout: Int, val label: String, val minW: Float, val minH: Float) {
-    CONTROL(ControlWidget::class.java, R.layout.widget, "操作盤", 200f, 60f),
-    CLOCK(ClockWidget::class.java, R.layout.widget_clock, "時計つき", 200f, 80f),
-    STORY(StoryWidget::class.java, R.layout.widget_story, "前後の物語", 110f, 40f),
-    GO(GoWidget::class.java, R.layout.widget_go, "出発だけ", 40f, 40f),
+    CONTROL(ControlWidget::class.java, R.layout.widget, "場面・視点・物語", 200f, 60f),
+    CLOCK(ClockWidget::class.java, R.layout.widget_clock, "時計と物語", 200f, 80f),
+    STORY(StoryWidget::class.java, R.layout.widget_story, "物語の切り替え", 110f, 40f),
+    GO(GoWidget::class.java, R.layout.widget_go, "次の場面へ", 40f, 40f),
     FULL(FullWidget::class.java, R.layout.widget_full, "全部入り", 200f, 140f),
     SCENE(SceneWidget::class.java, R.layout.widget_scene, "場面と視点", 160f, 48f),
-    DATE(DateWidget::class.java, R.layout.widget_date, "日付と時刻", 100f, 40f);
+    DATE(DateWidget::class.java, R.layout.widget_date, "日付と時刻", 100f, 40f),
+    PLACE(PlaceWidget::class.java, R.layout.widget_place, "いまの場面", 100f, 30f);   // 見るだけ。押しどころは無い
 
     /** その部品がある種類か（無い部品へ書き込むと、ホームで操作盤ごと表示されなくなる） */
     val hasGo get() = this == CONTROL || this == CLOCK || this == GO || this == FULL
@@ -40,6 +41,7 @@ class GoWidget : ControlWidget() { override val kind get() = Panel.GO }
 class FullWidget : ControlWidget() { override val kind get() = Panel.FULL }
 class SceneWidget : ControlWidget() { override val kind get() = Panel.SCENE }
 class DateWidget : ControlWidget() { override val kind get() = Panel.DATE }
+class PlaceWidget : ControlWidget() { override val kind get() = Panel.PLACE }
 
 /** ホームに置く操作盤。絵柄は選んでいる作品に合わせて変わる。押すと、動いている壁紙へ出発や視点の切り替えを伝える */
 open class ControlWidget : AppWidgetProvider() {
@@ -130,26 +132,26 @@ open class ControlWidget : AppWidgetProvider() {
                     PendingIntent.getBroadcast(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
                 )
             }
+            if (kind == Panel.PLACE) setContentDescription(R.id.art, "いまの場面、" + k.stops[at.coerceIn(0, k.stops.size - 1)])
             if (kind.hasGo) {
-                setContentDescription(R.id.go, k.go)
+                setContentDescription(R.id.go, "次の場面へ（${k.go}）")
                 bind(R.id.go, GO, NEXT)
             }
             if (kind.hasStory) {
                 bind(R.id.story_prev, STORY, -1)
                 bind(R.id.story_next, STORY, 1)
             }
-            if (kind.hasTime) {
+            if (kind.hasTime) {   // 時計と日付は、押しても何も起きない（誤って触れてもアプリを開かない）
                 setTextColor(if (side == 0) R.id.time0 else R.id.time1, k.line or (0xFF shl 24))
                 setTextColor(if (side == 0) R.id.date0 else R.id.date1, k.lamp or (0xFF shl 24))
-                setOnClickPendingIntent(R.id.open, PendingIntent.getActivity(c, R.id.open, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
             if (kind.hasScenes) {
                 // 場面の数だけ押しどころを残す（残りは詰めて、絵の印と位置を合わせる）
                 STOPS.forEachIndexed { n, id ->
                     setViewVisibility(id, if (n < k.stops.size) View.VISIBLE else View.GONE)
-                    if (n < k.stops.size) { setContentDescription(id, k.stops[n] + "へ"); bind(id, GO, n) }
+                    if (n < k.stops.size) { setContentDescription(id, "場面、" + k.stops[n]); bind(id, GO, n) }
                 }
-                VIEWS.forEachIndexed { n, id -> setContentDescription(id, k.views[n] + "から眺める"); bind(id, VIEW, n) }
+                VIEWS.forEachIndexed { n, id -> setContentDescription(id, "視点、" + k.views[n]); bind(id, VIEW, n) }
             }
         }
     }

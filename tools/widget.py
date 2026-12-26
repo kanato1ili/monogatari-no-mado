@@ -1,5 +1,5 @@
 """ウィジェットの絵を PC で見る。WidgetArt.kt の Pen を JavaScript に読み替え、Chrome の canvas で描く（Kotlin の組み立ては要らない）
-使い方: python tools/widget.py <出力.png> 作品,… [CONTROL|FULL|SCENE|DATE|CLOCK|STORY|GO] [倍率] [列]
+使い方: python tools/widget.py <出力.png> 作品,… [CONTROL|FULL|SCENE|DATE|CLOCK|STORY|GO|PLACE] [倍率] [列]
 作品の言葉と色は Works.kt、無ければ port/<作品>.json から"""
 import base64, json, pathlib, re, subprocess, sys, tempfile
 sys.stdout.reconfigure(encoding='utf-8')
@@ -119,7 +119,7 @@ for m in re.finditer(r'Work\(\s*"(\w+)", "([^"]*)", "([^"]*)", "([^"]*)", "([^"]
     q = lambda s: re.findall(r'"([^"]*)"', s); works[m[1]] = dict(id=m[1], title=m[2], go=m[4], views=q(m[7]), stops=q(m[8]), short=q(m[9]), lamp=m[10], line=m[11], deep=m[12])
 for f in (R / 'port').glob('*.json'): works.setdefault(f.stem, json.loads(f.read_text(encoding='utf-8')))
 out, ids = sys.argv[1], sys.argv[2].split(','); kinds = (sys.argv[3] if len(sys.argv) > 3 else 'CONTROL').split(','); S = float(sys.argv[4]) if len(sys.argv) > 4 else 2; cols = int(sys.argv[5]) if len(sys.argv) > 5 else 2
-size = dict(CONTROL=(360, 110), FULL=(360, 200), SCENE=(300, 76), DATE=(220, 76), CLOCK=(360, 150), STORY=(260, 76), GO=(76, 76))
+size = dict(CONTROL=(360, 110), FULL=(360, 200), SCENE=(300, 76), DATE=(220, 76), CLOCK=(360, 150), STORY=(260, 76), GO=(76, 76), PLACE=(340, 56))
 miss = [i for i in ids if i not in works]
 if miss: print('言葉がまだ無い', miss); ids = [i for i in ids if i in works]
 font = base64.b64encode((R / 'android/app/src/main/assets/zen-antique.ttf').read_bytes()).decode()
@@ -140,6 +140,7 @@ const clock=(W,H)=>{write('21:08',W/2,H*.37,Math.min(H*.52,W*.24),0xFFFFFF);writ
 const panel=(W,H,A,V,B=true,D=true)=>{const l=B?W-GO_DP:W,T=B?TOP:SCENE_TOP,M=B?MID:1;set(W,H,A,l,H*T*.36,Math.min(15,l/6/3.75,H*T*.272),Math.min(l/6*.15,H*T*.122,9));if(D)glow(W/2,H/2,W/2,H/2,NIGHT,120);road();k.short.forEach((s,i)=>write(s,x(i),H*T*.76,size,i===A?k.lamp:k.line));const vs=left/4,vy=H*(T+(M-T)*.48);k.views.forEach((s,i)=>{write(s,vs*(i+.5),vy,Math.min(size*.94,vs*.8/s.length),i===V?k.lamp:dim(k.line));if(i)glow(vs*i,vy,2.2,2.2,k.line,130)});if(!B)return;story(H*(M+(1-M)*.46),Math.min(13,H*.112));go(W-GO_DP/2,H/2,Math.min(GO_DP*.37,H*.36))};
 const draw=(K,W,H,A)=>{if(K==='CONTROL')panel(W,H,A,0);else if(K==='SCENE')panel(W,H,A,0,false);else if(K==='DATE'){glow(W/2,H/2,W/2,H/2,NIGHT,120);clock(W,H)}else if(K==='FULL'){glow(W/2,H/2,W/2,H/2,NIGHT,120);clock(W,H*CLOCK);g.translate(0,H*CLOCK);panel(W,H*(1-CLOCK),A,0,true,false)}
 else if(K==='CLOCK'){const l=W-GO_DP;set(W,H,A,l,H*.635,Math.min(16,H*.125),Math.min(l/6*.14,H*.046,8));glow(W/2,H/2,W/2,H/2,NIGHT,120);road();write('21:08',l/2,H*.19,H*.27,0xFFFFFF);write('12月25日 金曜日',l/2,H*.43,H*.095,k.lamp);story(H*.86,Math.min(13,H*.1));go(W-GO_DP/2,H/2,Math.min(GO_DP*.37,H*.36))}
+else if(K==='PLACE'){set(W,H,A,W,H*.52,12,Math.min(W/6*.15,H*.14,12));glow(W/2,H/2,W/2,H/2,NIGHT,120);road()}
 else{set(W,H,A,W,H*.28,Math.min(20,H*.25),Math.min(W/6*.13,H*.085,8));if(K==='GO')return go(W/2,H/2,Math.min(W,H)*.35);glow(W/2,H/2,W/2,H/2,NIGHT,120);road();story(H*.72,Math.min(15,H*.17))}};
 document.fonts.load('20px Z').then(()=>{const L=LIST,cols=COLS,err=[];let X=0,Y=0,row=0,wid=0;const pos=L.map((q,i)=>{if(i%cols===0){Y+=row;row=0;X=0}const o=[X,Y];X+=q.w+8;row=Math.max(row,q.h+8);wid=Math.max(wid,X);return o});C.width=wid*S;C.height=(Y+row)*S;
 L.forEach((q,i)=>{k=q.k;g.setTransform(S,0,0,S,pos[i][0]*S,pos[i][1]*S);const b=g.createLinearGradient(0,0,0,q.h);b.addColorStop(0,rgba(k.deep,255));b.addColorStop(1,'#31425e');g.fillStyle=b;g.fillRect(0,0,q.w,q.h);g.save();try{draw(q.kind,q.w,q.h,q.at)}catch(e){err.push(k.id+' '+q.kind+': '+e.message)}g.restore()});document.getElementById('e').textContent=err.join('\\n')||'誤りなし '+C.width+'x'+C.height;document.title='END'})

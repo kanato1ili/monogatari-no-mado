@@ -8,8 +8,15 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.TypedValue
@@ -142,14 +149,14 @@ class MainActivity : AppCompatActivity() {
             addView(label(work.title, if (wide) 38f else 34f, Color.WHITE).apply { typeface = WidgetArt.font(context); setShadowLayer(dp(10).toFloat(), 0f, 0f, clear(NIGHT, 200)); ViewCompat.setAccessibilityHeading(this, true) })
             addView(label(work.by, 14f, opaque(work.line)).apply { setPadding(0, dp(2), 0, dp(14)); setShadowLayer(dp(8).toFloat(), 0f, 0f, clear(NIGHT, 200)) })
             addView(button("壁紙に設定する", true) { openPreview() }, LinearLayout.LayoutParams(-1, dp(56)))
-            addView(button("操作盤をホームに置く", false) { pinWidget(Panel.CONTROL) }, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(button("ウィジェットをホームに置く", false) { pinWidget(Panel.CONTROL) }, LinearLayout.LayoutParams(-1, dp(56)))
             addView(label("", 12.5f, dim()).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); status = this })
         }, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun showStatus() {
         val mine = WallpaperManager.getInstance(this).wallpaperInfo?.packageName == packageName
-        status?.text = if (mine) "設定中です。下で選ぶと、すぐ壁紙に反映されます" else "はじめに「壁紙に設定する」を押してください"
+        status?.text = if (mine) "壁紙に設定中です。ここで変えた内容は、すぐ反映されます" else "はじめに「壁紙に設定する」を押してください"
     }
 
     private fun fill(list: LinearLayout) {
@@ -165,10 +172,10 @@ class MainActivity : AppCompatActivity() {
         }
         list.addView(shelf, LinearLayout.LayoutParams(-1, -2).apply { marginStart = -dp(16); marginEnd = -dp(16) })
 
-        Works.recipe(work)?.let { r -> list.addView(button("この物語を直す", false) { make(r.id) }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) }) }
+        Works.recipe(work)?.let { r -> list.addView(button("この物語を編集する", false) { make(r.id) }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) }) }
 
         // 0. まとめて決める
-        section(list, "おまかせ") {
+        section(list, "まとめて設定") {
             val now = Settings.preset(prefs)
             addView(ChipGroup(context).apply {
                 isSingleSelection = true
@@ -176,47 +183,47 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(8), 0, 0)
                 Settings.Preset.entries.forEach { s -> addView(chip(s.label, s === now).apply { setOnClickListener { Settings.apply(prefs, s); build(scroll?.scrollY ?: 0, shelf?.scrollX ?: -1) } }) }
             })
-            addView(label(now?.note ?: "じぶんで調整しています。選ぶと、画質・傾き・流れる光・電池の設定がまとめて替わります", 12.5f, dim()).apply { setPadding(0, dp(4), 0, dp(6)) })
+            addView(label(now?.note ?: "いまは個別に調整した設定です。選ぶと、3Dの負荷・傾き・流れる光・電池の設定がまとめて変わります", 12.5f, dim()).apply { setPadding(0, dp(4), 0, dp(6)) })
         }
-        // 1. 何を映すか（上の一覧の続き）
-        section(list, null) {
+        // 1. 何を映すか
+        section(list, "物語の自動切り替え") {
             val note = label("", 12.5f, dim())
             fun refresh() {
                 val on = Settings.text(prefs, "rotate", "0") != "0"
                 val n = Settings.favs(prefs).size
                 note.text = when {
-                    !on -> "間隔を選ぶと、物語が順に替わります"
-                    n == 0 -> "お気に入りを選んでいないので、すべての物語を順にめぐります"
-                    n == 1 -> "もう1つ以上選ぶと、順にめぐります"
+                    !on -> "間隔を選ぶと、物語が自動で順に切り替わります"
+                    n == 0 -> "お気に入りを選んでいないので、すべての物語が順に切り替わります"
+                    n == 1 -> "お気に入りが1つだけだと切り替わりません。もう1つ以上選んでください"
                     else -> Settings.playlist(Settings.favs(prefs)).joinToString(" → ") { it.title } + " → 最初へ"
                 }
             }
             val steps = Settings.ROTATE
             val now = steps.indexOf(Settings.text(prefs, "rotate", "0").toIntOrNull() ?: 0).coerceAtLeast(0)
-            slider("物語を替える間隔", 0, steps.size - 1, now, { Settings.rotateName(steps[it]) }, { if (steps[it] in 1..5) "替わるたびに読み込むので、電池を少し多く使います" else "1分から1日まで選べます" }) {
+            slider("切り替える間隔", 0, steps.size - 1, now, { Settings.rotateName(steps[it]) }, { if (steps[it] in 1..5) "切り替わるたびに読み込むので、電池を少し多く使います" else "1分から1日まで選べます" }) {
                 prefs.edit().putString("rotate", "${steps[it]}").putLong("turnAt", 0).apply()
                 refresh()
             }
             favorites { refresh() }
             addView(note.apply { setPadding(0, dp(6), 0, dp(6)) })
-            addView(label("操作盤の「前の物語・次の物語」も、お気に入りを2つ以上選ぶとその中を行き来します", 12.5f, dim()).apply { setPadding(0, 0, 0, dp(6)) })
+            addView(label("お気に入りを2つ以上選ぶと、ウィジェットの左右の矢印も、その中だけで切り替わります", 12.5f, dim()).apply { setPadding(0, 0, 0, dp(6)) })
             refresh()
         }
         // 2. どこから、どの場面を見るか
-        section(list, "眺める場所と場面") {
-            choice("カバー画面（閉じたとき）", "viewCover", "shore", work.views, Settings.VIEWS)
-            choice("メイン画面（開いたとき）", "viewMain", "shore", work.views, Settings.VIEWS)
-            choice("場面", "stop", "-1", listOf("順にめぐる") + work.stops, (-1 until work.stops.size).map { "$it" })
-            choice("次の場面へ進む間隔", "every", "75", listOf("30秒", "1分15秒", "3分", "10分"), listOf("30", "75", "180", "600"))
+        section(list, "場面と視点") {
+            choice("場面", "stop", "-1", listOf("自動で進む") + work.stops, (-1 until work.stops.size).map { "$it" })
+            choice("自動で進む間隔", "every", "75", listOf("30秒", "1分15秒", "3分", "10分"), listOf("30", "75", "180", "600"))
+            choice("視点（普通の画面・カバー画面）", "viewCover", "shore", work.views, Settings.VIEWS)
+            choice("視点（開いたメイン画面）", "viewMain", "shore", work.views, Settings.VIEWS)
         }
         // 3. ホームに置くもの
-        section(list, "ホームに置く操作盤") { panels() }
+        section(list, "ホームに置くウィジェット") { panels() }
         // 4. 滑らかさ・画質と電池
         section(list, "画質と電池") {
             slider("3Dの負荷", 1, 10, Settings.load(prefs), { "$it" }, ::loadNote) { prefs.edit().putString("load", "$it").apply() }
-            toggle("電池が減ったら自動で控えめに", "残り30%で画質を下げ、15%で動かない1枚の絵にします。充電を始めると戻ります", "battery", true)
-            toggle("省電力モード中は動きを控えめに", "その間は30コマに抑え、傾きにも反応しません", "saver", true)
-            toggle("動きの計測を表示", "コマ数や描く時間を、壁紙の上に小さく出します（重い場面を調べるとき用）", "meter", false)
+            toggle("電池が減ったら自動で画質を下げる", "残り30%で画質を下げ、15%で動かない1枚の絵にします。充電を始めると戻ります", "battery", true)
+            toggle("省電力モード中は動きを控えめにする", "その間は30コマに抑え、傾きにも反応しません", "saver", true)
+            toggle("コマ数の計測を表示する", "コマ数と描く時間を、壁紙の上に小さく出します。重い場面を調べるときに使います", "meter", false)
         }
         // 5. 聞こえ方
         section(list, "音") {
@@ -227,28 +234,25 @@ class MainActivity : AppCompatActivity() {
         }
         // 6. 景色の見え方と動き方
         section(list, "見た目と動き") {
-            slider("明るさ", 30, 100, prefs.getInt("bright", 90), { "$it%" }, { "アイコンの文字が読みにくいときは下げてください" }) { prefs.edit().putInt("bright", it).apply() }
-            var dark: View? = null
-            choice("アイコンの後ろを暗くする", "shadeAt", "0", listOf("しない", "下の段", "下半分", "上と下"), listOf("0", "1", "2", "3")) { v -> dark?.let { enable(it, v != "0") } }
-            dark = slider("暗さ", 10, 90, prefs.getInt("shade", 50), { "$it%" }, null) { prefs.edit().putInt("shade", it).apply() }
-            enable(dark!!, Settings.text(prefs, "shadeAt", "0") != "0")
-            toggle("時刻と月に合わせる", "朝・昼・夕方・夜で色が移り、月は今夜と同じ形になります。端末の時計だけを使い、通信や位置情報は使いません", "clock", true)
-            toggle("題と物語の一節を出す", null, "text", false)
+            slider("明るさ", 30, 100, prefs.getInt("bright", 90), { "$it%" }, { "壁紙全体の明るさです。アイコンの文字が読みにくいときは下げてください" }) { prefs.edit().putInt("bright", it).apply() }
+            shade()
+            toggle("時刻と月の満ち欠けに合わせる", "朝・昼・夕方・夜で色が移り、月は今夜と同じ形になります。端末の時計だけを使い、通信や位置情報は使いません", "clock", true)
+            toggle("題と物語の一節を表示する", "時計の下に、縦書きで出します", "text", false)
             choice("${work.vehicle}の速さ", "speed", "1", listOf("ゆっくり", "ふつう", "はやい"), listOf("0.5", "1", "2.2"))
             choice("流れる光", "meteor", "1", listOf("触ったときだけ", "ふつう", "多い"), listOf("0", "1", "4"))
         }
         // 7. 触れたとき・傾けたときの反応
-        section(list, "触ったとき・傾けたとき") {
-            toggle("画面をつけたとき、景色へ入っていく", "ロックを解除するたびに、カメラが数秒かけて寄ります", "wake", true)
-            toggle("開閉に合わせて動く", "折りたたみのスマホを開くと景色が広がり、閉じると寄ります", "fold", true)
-            choice("傾けるとのぞける", "tilt", "${Settings.TILT}", listOf("なし", "ひかえめ", "はっきり"), listOf("0", "${Settings.TILT}", "1"))
+        section(list, "触る・傾ける・開くときの反応") {
+            toggle("ロックを解除したとき、景色へ入っていく", "カメラが数秒かけて寄ります", "wake", true)
+            toggle("開け閉めしたとき、景色も動く", "折りたたみのスマホを開くと景色が広がり、閉じると寄ります", "fold", true)
+            choice("傾けたときの動き", "tilt", "${Settings.TILT}", listOf("なし", "控えめ", "はっきり"), listOf("0", "${Settings.TILT}", "1"))
             addView(label("端末を傾けると、窓の奥をのぞき込むように景色が動きます。壁紙が見えている間だけ働きます", 12.5f, dim()).apply { setPadding(0, 0, 0, dp(4)) })
             val sub = ArrayList<View>()
-            toggle("触ると動く", "${work.touch}。なぞると光の粒がよけます", "touch", true) { on -> sub.forEach { enable(it, on) } }
+            toggle("触ると景色が反応する", "${work.touch}。なぞると光の粒がよけます", "touch", true) { on -> sub.forEach { enable(it, on) } }
             sub += toggle("なぞると景色が回る", null, "turn", true)
             sub.forEach { enable(it, Settings.on(prefs, "touch", true)) }
         }
-        list.addView(label("はじめての案内をもう一度見る", 13f, lamp).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(0, dp(18), 0, 0); setOnClickListener { guide() } })
+        list.addView(label("使い方の案内をもう一度見る", 13f, lamp).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(0, dp(18), 0, 0); setOnClickListener { guide() } })
         list.addView(label("バージョン ${packageManager.getPackageInfo(packageName, 0).versionName}", 12f, dim()).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
     }
 
@@ -305,9 +309,9 @@ class MainActivity : AppCompatActivity() {
     private fun guide() {
         prefs.edit().putBoolean("guided", true).apply()
         val cards = listOf(
-            Triple("物語を、窓辺に", "光の線と粒でできた物語が、ホーム画面の奥を静かに進みます。\n二十二の物語から、ひとつ選ぶところから。", "ginga"),
+            Triple("物語を、窓辺に", "物語の景色が、ホーム画面の奥で静かに動きます。\n二十二の物語から、ひとつ選んでください。", "ginga"),
             Triple("壁紙にする", "物語を選んだら「壁紙に設定する」。\n次の画面で「壁紙に設定」を押すと、すぐに動き出します。設定はいつでも変えられます。", "taketori"),
-            Triple("ふれる、すすめる", "水を押すと波紋、空を押すと流れ星。\n「操作盤」をホームに置くと、場面も物語もすぐ替えられます。", "peterpan"),
+            Triple("ふれる、すすめる", "画面に触ると、景色が反応します。\nウィジェットをホームに置くと、場面や物語をすぐ切り替えられます。", "peterpan"),
         )
         val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         fun show(i: Int) {
@@ -390,34 +394,114 @@ class MainActivity : AppCompatActivity() {
         isChecked = on
     }
 
-    /** 操作盤の種類。見本は、いま選んでいる物語の絵 */
+    /** ウィジェットの種類。見本は、いま選んでいる物語の絵 */
     private fun LinearLayout.panels() {
-        addView(label("押すとホームに置けます。どれも、選んだ物語に合わせて絵柄が変わります", 12.5f, dim()).apply { setPadding(0, dp(8), 0, dp(4)) })
-        fun one(k: Panel, w: Float, h: Float) = column().apply {
+        addView(label("押すとホームに追加できます。色や絵柄は、選んだ物語に合わせて変わります", 12.5f, dim()).apply { setPadding(0, dp(8), 0, dp(4)) })
+        fun one(k: Panel, w: Float, h: Float, note: String? = null, side: Int = 0) = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(4), dp(8), dp(4), dp(8))
             addView(ImageView(context).apply {
                 setImageBitmap(WidgetArt.draw(context, k, work, w, h, 0, 0, 2, sample = true))
                 adjustViewBounds = true
                 background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(ColorUtils.blendARGB(NIGHT, base, .5f)) }
-            }, LinearLayout.LayoutParams(-1, -2))
+            }, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(side); marginEnd = dp(side) })
             addView(label(k.label, 13f, opaque(work.line)).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+            note?.let { addView(label(it, 12f, dim()).apply { gravity = Gravity.CENTER }) }
             isClickable = true
             isFocusable = true
-            contentDescription = "${k.label}をホームに置く"
+            contentDescription = "ウィジェット「${k.label}」をホームに置く"
             setOnClickListener { pinWidget(k) }
         }
-        addView(one(Panel.CONTROL, 340f, 110f), LinearLayout.LayoutParams(-1, -2))
-        addView(one(Panel.FULL, 340f, 184f), LinearLayout.LayoutParams(-1, -2))
-        addView(one(Panel.CLOCK, 340f, 130f), LinearLayout.LayoutParams(-1, -2))
+        addView(one(Panel.CONTROL, 340f, 110f, "それぞれの切り替えと、次の場面へ進むボタン"), LinearLayout.LayoutParams(-1, -2))
+        addView(one(Panel.FULL, 340f, 184f, "上のすべてに、日付と時刻を足したもの"), LinearLayout.LayoutParams(-1, -2))
+        addView(one(Panel.CLOCK, 340f, 130f, "日付と時刻、物語の切り替え、次の場面へ進むボタン"), LinearLayout.LayoutParams(-1, -2))
         addView(LinearLayout(context).apply {
             addView(one(Panel.SCENE, 230f, 76f), LinearLayout.LayoutParams(0, -2, 1.6f))
             addView(one(Panel.DATE, 144f, 76f), LinearLayout.LayoutParams(0, -2, 1f))
         }, LinearLayout.LayoutParams(-1, -2))
         addView(LinearLayout(context).apply {
-            addView(one(Panel.STORY, 260f, 76f), LinearLayout.LayoutParams(0, -2, 2.6f))
-            addView(one(Panel.GO, 76f, 76f), LinearLayout.LayoutParams(0, -2, .82f))
+            addView(one(Panel.STORY, 260f, 76f), LinearLayout.LayoutParams(0, -2, 2.2f))
+            addView(one(Panel.GO, 76f, 76f, side = 10), LinearLayout.LayoutParams(0, -2, 1f))
         }, LinearLayout.LayoutParams(-1, -2))
+        addView(one(Panel.PLACE, 340f, 56f, "いまの場面の場所だけ。見るだけで、押しても何も起きません"), LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** アイコンの後ろの影。場所・範囲・濃さと、動かしている間も変わる見本 */
+    private fun LinearLayout.shade() {
+        val sight = Sight()
+        val rows = ArrayList<Pair<View, (String) -> Boolean>>()
+        fun row(v: View, on: (String) -> Boolean) { rows.add(Pair(v, on)) }
+        fun refresh() {
+            val at = Settings.text(prefs, "shadeAt", "0")
+            rows.forEach { (v, on) -> v.visibility = if (on(at)) View.VISIBLE else View.GONE }
+            sight.set(Settings.shadeLow(prefs), Settings.shadeHigh(prefs), if (at == "0") 0 else prefs.getInt("shade", 50))
+        }
+        choice("アイコンの後ろを暗くする", "shadeAt", "0", listOf("しない", "下", "上", "上と下"), listOf("0", "1", "4", "3")) { refresh() }
+        val h = dp(260)
+        val m = resources.displayMetrics
+        addView(sight, LinearLayout.LayoutParams((h.toFloat() * m.widthPixels / m.heightPixels).toInt().coerceIn(dp(110), dp(290)), h).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(4) })
+        row(slider("下の範囲", 10, 90, prefs.getInt("shadeLow", Settings.LOW), { "$it%" }, { "画面の下から、この高さまで暗くします。境目はぼかします" }, { sight.set(low = it) }) { prefs.edit().putInt("shadeLow", it).apply() }) { it == "1" || it == "3" }
+        row(slider("上の範囲", 10, 90, prefs.getInt("shadeHigh", Settings.HIGH), { "$it%" }, { "画面の上から、この高さまで暗くします。境目はぼかします" }, { sight.set(high = it) }) { prefs.edit().putInt("shadeHigh", it).apply() }) { it == "4" || it == "3" }
+        row(slider("暗さ", 10, 90, prefs.getInt("shade", 50), { "$it%" }, null, { sight.set(dark = it) }) { prefs.edit().putInt("shade", it).apply() }) { it != "0" }
+        refresh()
+    }
+
+    /** 影の見本。作品の絵に、壁紙と同じ式の影と、仮のアイコンを重ね、範囲の端に点線と数字を引く */
+    private inner class Sight : View(this@MainActivity) {
+        private var low = 0
+        private var high = 0
+        private var dark = 0
+        private val pic = picture(work) ?: BitmapFactory.decodeResource(resources, art(work), BitmapFactory.Options().apply { inSampleSize = 2 })
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val box = RectF()
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat(); pathEffect = DashPathEffect(floatArrayOf(dp(6).toFloat(), dp(4).toFloat()), 0f) }
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(13).toFloat(); isFakeBoldText = true; setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK) }
+
+        init { round(this, 18); contentDescription = "暗くする範囲の見本" }
+
+        fun set(low: Int = this.low, high: Int = this.high, dark: Int = this.dark) { this.low = low; this.high = high; this.dark = dark; invalidate() }
+
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val s = minOf(pic.width / w, pic.height / h)
+            val x = ((pic.width - w * s) / 2).toInt()
+            val y = ((pic.height - h * s) / 2).toInt()
+            box.set(0f, 0f, w, h)
+            paint.shader = null
+            paint.color = Color.WHITE
+            c.drawBitmap(pic, Rect(x, y, x + (w * s).toInt(), y + (h * s).toInt()), box, paint)
+            // 黒を濃さの分だけ重ねるのは、壁紙で色に掛け算するのと同じ結果になる
+            paint.color = Color.BLACK
+            paint.shader = LinearGradient(0f, 0f, 0f, h, IntArray(49) { clear(Color.BLACK, (Settings.shadow(1 - it / 48f, low, high) * dark * 2.55f).toInt()) }, null, Shader.TileMode.CLAMP)
+            c.drawRect(box, paint)
+            paint.shader = null
+            paint.color = clear(Color.WHITE, 150)
+            val r = minOf(w * .075f, h * .034f)
+            val cols = if (w < h * .69f) 4 else 6   // 開いた画面は横に多く並ぶ
+            for ((row, at) in listOf(.70f, .80f, .925f).withIndex()) for (i in 0 until cols) {
+                val cx = w * (.04f + .92f * (i + .5f) / cols)
+                box.set(cx - r, h * at - r, cx + r, h * at + r)
+                c.drawRoundRect(box, r * .55f, r * .55f, paint)
+                if (row < 2) { box.set(cx - r * .8f, h * at + r * 1.28f, cx + r * .8f, h * at + r * 1.5f); c.drawRoundRect(box, r * .1f, r * .1f, paint) }
+            }
+            box.set(w / 2 - r * 2.7f, h * .085f, w / 2 + r * 2.7f, h * .135f)
+            c.drawRoundRect(box, r * .3f, r * .3f, paint)
+            box.set(w / 2 - r * 1.8f, h * .155f, w / 2 + r * 1.8f, h * .172f)
+            c.drawRoundRect(box, r * .1f, r * .1f, paint)
+            // 範囲の端。下の数字は左、上の数字は右に置き、近づいても重ならないようにする
+            if (low > 0) edge(c, h * (1 - low / 100f), "下 $low%", true)
+            if (high > 0) edge(c, h * high / 100f, "上 $high%", false)
+        }
+
+        private fun edge(c: Canvas, y: Float, words: String, below: Boolean) {
+            line.color = lamp
+            c.drawLine(0f, y, width.toFloat(), y, line)
+            val pad = dp(6).toFloat()
+            text.color = lamp
+            text.textAlign = if (below) Paint.Align.LEFT else Paint.Align.RIGHT
+            c.drawText(words, if (below) pad else width - pad, if (below) y - pad else y + pad - text.ascent(), text)
+        }
     }
 
     /** お気に入りの物語（いくつでも選べる） */
@@ -461,7 +545,7 @@ class MainActivity : AppCompatActivity() {
         return row
     }
 
-    private fun LinearLayout.slider(title: String, from: Int, to: Int, now: Int, show: (Int) -> String, note: ((Int) -> String)?, save: (Int) -> Unit): View {
+    private fun LinearLayout.slider(title: String, from: Int, to: Int, now: Int, show: (Int) -> String, note: ((Int) -> String)?, live: (Int) -> Unit = {}, save: (Int) -> Unit): View {
         val number = label(show(now), 15.5f, lamp)
         val hint = note?.let { label(it(now), 12.5f, dim()) }
         val row = column().apply {
@@ -485,7 +569,7 @@ class MainActivity : AppCompatActivity() {
                 tickActiveTintList = ColorStateList.valueOf(clear(NIGHT, 150))
                 tickInactiveTintList = ColorStateList.valueOf(clear(opaque(work.line), 130))
                 haloTintList = ColorStateList.valueOf(clear(lamp, 50))
-                addOnChangeListener { _, v, _ -> number.text = show(v.toInt()); if (note != null) hint?.text = note(v.toInt()) }
+                addOnChangeListener { _, v, _ -> number.text = show(v.toInt()); if (note != null) hint?.text = note(v.toInt()); live(v.toInt()) }
                 // 動かしている間は保存しない（負荷は変えるたびに作り直しになるため）
                 addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
                     override fun onStartTrackingTouch(s: Slider) { dragging = true }

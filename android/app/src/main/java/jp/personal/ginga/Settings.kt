@@ -11,6 +11,11 @@ object Settings {
     /** 傾きの強さの初期値（ひかえめ） */
     const val TILT = 0.45
 
+    /** アイコンの後ろの影の範囲（画面の高さに対する%）の初期値。3.2 までの「下の段」「下半分」「上」と同じ見た目になる */
+    const val LOW = 32
+    const val HALF = 70
+    const val HIGH = 34
+
     /** main.js の VIEWS と同じ名前 */
     val VIEWS = listOf("shore", "front", "window", "air")
 
@@ -21,6 +26,7 @@ object Settings {
 
     /** 前の版で選んだ停車場が、いまの作品に無ければ「順にめぐる」へ戻す（場面の数は版によって変わる） */
     fun tidy(p: SharedPreferences) {
+        if (text(p, "shadeAt", "0") == "2") p.edit().putString("shadeAt", "1").putInt("shadeLow", HALF).apply()   // 3.2 までの「下半分」
         if ((text(p, "stop", "-1").toIntOrNull() ?: 0) >= work(p).stops.size) p.edit().putString("stop", "-1").apply()
     }
 
@@ -93,11 +99,26 @@ object Settings {
 
     fun view(p: SharedPreferences, w: Int, h: Int): String = text(p, if (isCover(w, h)) "viewCover" else "viewMain", VIEWS[0])
 
-    /** おまかせ。関わる設定をまとめて替える。どれとも違えば「じぶんで調整」 */
+    /** おまかせ。関わる設定をまとめて替える。どれとも違えば null（個別に調整した設定） */
     enum class Preset(val label: String, val note: String, val load: Int, val tilt: String, val meteor: String, val battery: Boolean) {
-        BEAUTY("きれい優先", "粒も線も細かく、傾きにもはっきり応えます。電池は多めに使います", 8, "1", "1", true),
-        BALANCE("バランス", "滑らかさと画質と電池のつり合い。はじめの設定です", 5, "$TILT", "1", true),
-        SAVING("電池優先", "30コマに抑え、傾きのセンサーも使いません", 2, "0", "0", true),
+        BEAUTY("きれい優先", "細かく描き、傾きにもはっきり反応します。電池を多めに使います", 8, "1", "1", true),
+        BALANCE("バランス", "滑らかさ・画質・電池のつり合いを取ります。最初の設定です", 5, "$TILT", "1", true),
+        SAVING("電池優先", "30コマに抑え、傾きには反応しません。流れる光は触ったときだけです", 2, "0", "0", true),
+    }
+
+    /** 影の場所 shadeAt: 0=しない 1=下 3=上と下 4=上（2 は 3.2 までの「下半分」） */
+    fun shadeLow(p: SharedPreferences) = when (text(p, "shadeAt", "0")) { "1", "3" -> p.getInt("shadeLow", LOW); "2" -> HALF; else -> 0 }
+    fun shadeHigh(p: SharedPreferences) = when (text(p, "shadeAt", "0")) { "3", "4" -> p.getInt("shadeHigh", HIGH); else -> 0 }
+
+    /** 画面の下から y（0〜1）の所の、影のかかり方（0〜1）。shell.js の FIN と同じ式 */
+    fun shadow(y: Float, low: Int, high: Int): Float {
+        fun side(d: Float, to: Float): Float {
+            if (to <= 0) return 0f
+            val from = (to * .74f - .12f).coerceAtLeast(0f)
+            val t = ((d - from) / (to - from)).coerceIn(0f, 1f)
+            return 1 - t * t * (3 - 2 * t)
+        }
+        return maxOf(side(y, low / 100f), side(1 - y, high / 100f))
     }
 
     fun preset(p: SharedPreferences) = Preset.entries.firstOrNull {
@@ -136,8 +157,9 @@ object Settings {
             .put("bright", p.getInt("bright", 90) / 100.0)
             .put("tilt", num("tilt", TILT))
             .put("clock", on(p, "clock", true))
-            .put("shadeAt", num("shadeAt", 0.0).toInt())
-            .put("shade", if (num("shadeAt", 0.0) > 0) p.getInt("shade", 50) / 100.0 else 0.0)
+            .put("shadeLow", shadeLow(p))
+            .put("shadeHigh", shadeHigh(p))
+            .put("shade", if (shadeLow(p) + shadeHigh(p) > 0) p.getInt("shade", 50) / 100.0 else 0.0)
             .put("eco", power == Power.THRIFT)
             .put("still", power == Power.STILL)
             .put("text", on(p, "text", false))

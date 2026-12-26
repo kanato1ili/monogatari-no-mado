@@ -335,7 +335,7 @@ void main(){vec3 c=texture2D(tA,vUv).rgb*4.;highp vec4 o=vec4(1.,1.,-1.,0.)*uPxl
  c+=texture2D(tA,vUv+o.xy).rgb+texture2D(tA,vUv-o.xy).rgb+texture2D(tA,vUv+o.zy).rgb+texture2D(tA,vUv-o.zy).rgb;gl_FragColor=vec4(c/16.*uK,1.);}`;
   S.rays = `precision mediump float; varying highp vec2 vUv; uniform sampler2D tA; uniform highp vec2 uSun;
 void main(){highp vec2 d=(uSun-vUv)*.035,u=vUv;vec3 c=vec3(0.);float w=1.;for(int i=0;i<22;i++){u+=d;c+=texture2D(tA,u).rgb*w;w*=.92;}gl_FragColor=vec4(c/11.,1.);}`;
-  S.final = `precision highp float; varying vec2 vUv; uniform sampler2D tA,tB,tR; uniform float uT,uAsp,uBloom,uRay,uFade,uFlash; uniform vec3 uKey; uniform vec2 uShade;   // アイコンの後ろの影(濃さ, 場所 1=下の段 2=下半分 3=上と下)
+  S.final = `precision highp float; varying vec2 vUv; uniform sampler2D tA,tB,tR; uniform float uT,uAsp,uBloom,uRay,uFade,uFlash; uniform vec3 uKey; uniform vec2 uShade;   // アイコンの後ろの影(濃さ, 範囲 整数=下から% 小数×1000=上から%)
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){
   vec2 q=vUv-.5; float r2=dot(q*vec2(min(uAsp,1.6)/1.3,1.),q*vec2(min(uAsp,1.6)/1.3,1.)); vec2 ca=q*r2*.0035;
@@ -345,7 +345,7 @@ void main(){
   c*=1.06*(1.-.66*smoothstep(.12,.62,r2)); c=aces(c);
   c=pow(c,vec3(1./2.2)); float l=dot(c,vec3(.3,.6,.1)); c=mix(vec3(l),c,1.12);
   c+=(fract(sin(dot(gl_FragCoord.xy+fract(uT)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.022;
-  if(uShade.x>0.){ float y=vUv.y,m=uShade.y>1.5&&uShade.y<2.5?1.-smoothstep(.40,.70,y):1.-smoothstep(.12,.32,y); if(uShade.y>2.5)m=max(m,smoothstep(.66,.88,y)); c*=1.-uShade.x*m; }
+  if(uShade.x>0.){ float a=floor(uShade.y)*.01,b=fract(uShade.y)*10.,m=0.; if(a>0.)m=1.-smoothstep(max(a*.74-.12,0.),a,vUv.y); if(b>0.)m=max(m,1.-smoothstep(max(b*.74-.12,0.),b,1.-vUv.y)); c*=1.-uShade.x*m; }
   gl_FragColor=vec4(c*uFade,1.);
 }`;
   window.GLSL = S;

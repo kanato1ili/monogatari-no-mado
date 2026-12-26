@@ -484,7 +484,7 @@ class GingaWallpaper : WallpaperService() {
                     if (flat(a, 41, 0) || flat(a, 0, 41)) fix(view, "blank")
                     else if (charge != Settings.Power.STILL) main.postDelayed({
                         // 景色はいつもどこかが動いている。まったく同じなら止まっている
-                        if (web === view && active && veil == null && charge != Settings.Power.STILL) copy { b -> if (a.sameAs(b)) fix(view, "frozen") }
+                        if (web === view && active && veil == null && charge != Settings.Power.STILL) copy { b -> if (a.sameAs(b) && (0..9).any { clearAt(it / 9f) }) fix(view, "frozen") }
                     }, 4000)   // 描くのが重い瞬間を、止まったと間違えないだけ待つ
                 }
             }
@@ -516,17 +516,22 @@ class GingaWallpaper : WallpaperService() {
             }
         }
 
-        /** その範囲が、濃淡のまったく無い暗い一色なら true（本物の景色には必ず濃淡がある）。影で暗くしているときは濃淡も縮むので、完全な一色だけを数える */
+        /** その範囲が、濃淡のまったく無い暗い一色なら true（本物の景色には必ず濃淡がある）。影で暗くしているときは濃淡も縮むので、完全な一色だけを数え、ごく暗くした所は見ない */
         private fun flat(b: Bitmap, x0: Int, y0: Int): Boolean {
             val even = if (Settings.text(prefs, "shadeAt", "0") == "0") 2 else 0
             val lo = intArrayOf(255, 255, 255)
             val hi = intArrayOf(0, 0, 0)
-            for (x in x0 until b.width) for (y in y0 until b.height) {
+            val rows = (y0 until b.height).filter { clearAt((b.height - it - .5f) / b.height) }
+            if (rows.isEmpty()) return false   // 見分けられない
+            for (x in x0 until b.width) for (y in rows) {
                 val c = b.getPixel(x, y)
                 for (i in 0..2) { val v = c shr (16 - 8 * i) and 255; lo[i] = minOf(lo[i], v); hi[i] = maxOf(hi[i], v) }
             }
             return hi.max() < 48 && (0..2).all { hi[it] - lo[it] <= even }
         }
+
+        /** 下から y（0〜1）の所が、絵を見分けられる明るさか（影をごく濃くしていないか） */
+        private fun clearAt(y: Float) = Settings.shadow(y, Settings.shadeLow(prefs), Settings.shadeHigh(prefs)) * prefs.getInt("shade", 50) < 75
 
         private fun detach() {
             settle()
