@@ -62,7 +62,10 @@ class GingaWallpaper : WallpaperService() {
         private var screen: Presentation? = null
         private var stage: FrameLayout? = null
         private var page = ""
-        private var cut = false          // 壁紙の面が無く、仮想ディスプレイの出力を外してある
+        private var cut = false          // 仮想ディスプレイの出力を外してある（見えていないか、壁紙の面が無い）
+        private var partedAt = -REST     // 見えなくなって出力を外した時刻
+        private var shownWidth = 0       // 仮想ディスプレイの今の大きさ
+        private var shownHeight = 0
         private var releasedAt = -GAP    // 仮想ディスプレイを最後に捨てた時刻
         private var crashes = 0
         private var waiting = false
@@ -186,24 +189,15 @@ class GingaWallpaper : WallpaperService() {
             width = w
             height = h
             if (moved) remade = false
-            val vd = display
-            if (vd == null || stage == null) return attachSoon()
             // 古い世代は、ふつうは窓が閉じられて closed() へ来るが、まれに閉じられず、前の幅のまま絵が押し込まれる。待たずに作り直す
-            if (moved && Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) return closed()
-            // 同じ面に仮想ディスプレイを作り直すと、前のものの後片付けが遅れて届き、新しい接続まで切られて
-            // 絵が届かなくなる（黒いまま・止まったまま）。捨てずに使い続け、大きさと出力先だけを変える
-            if (moved) {
-                settle()
-                vd.resize(w, h, resources.displayMetrics.densityDpi)
-            }
-            vd.surface = holder.surface
-            cut = false
-            applyState()
-            watchPicture()
+            if (moved && display != null && Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) return closed()
+            connect()   // 見えていなければ、大きさを覚えただけで終わる
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            main.removeCallbacks(joining)
             cut = true
+            partedAt = -REST   // 次に来るのは別の面なので、間を空けなくてよい
             settle()
             applyState()
             display?.surface = null
@@ -213,12 +207,59 @@ class GingaWallpaper : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             Log.i(TAG, "visible=$visible")
             yielded = false   // 譲ったあとは、次にホームを開いたときに改めて確かめる
-            if (visible) crashes = 0 else settle()
+            if (visible) crashes = 0 else {
+                settle()
+                main.removeCallbacks(joining)
+                if (!main.hasCallbacks(parting)) main.postDelayed(parting, PART)   // 隠れた知らせは重なることがある。先延ばしにしない
+            }
             watchBattery(visible)
-            if (visible) watchPicture()
             tick()
+            if (visible) connect()   // 終わるときは isVisible が true のまま false の知らせが来る
+            if (!visible || !active) applyState()
+        }
+
+        /**
+         * 仮想ディスプレイの出力を壁紙の面につなぐ。つないでおくのは見えている間だけ。
+         *
+         * つないだままだと、画面の切り替えなどでシステムの描画係（SurfaceFlinger）が出力を片付けるとき、
+         * このアプリの返事を待つ。隠れている間に休まされていて返事ができないと、端末全体が固まる（実機で起きた）。
+         * だから、休まされる前にこちらから外し、隠れている間は作りも、大きさを変えもしない
+         */
+        private fun connect() {
+            // 隠れたままでも onVisibilityChanged(true) は来る（面が替わったとき、すぐ false が続く）。引数でなく isVisible を見る
+            if (!alive || !isVisible) return
+            main.removeCallbacks(parting)
+            main.removeCallbacks(joining)
+            val vd = display
+            if (vd == null || stage == null) return attachSoon()
+            val wait = partedAt + REST - SystemClock.uptimeMillis()
+            if (cut && wait > 0) { main.postDelayed(joining, wait); return }
+            val surface = surfaceHolder.surface
+            if (width == 0 || !surface.isValid) return   // 面ができたら onSurfaceChanged が来る
+            // 同じ面に仮想ディスプレイを作り直すと、前のものの後片付けが遅れて届き、新しい接続まで切られて
+            // 絵が届かなくなる（黒いまま・止まったまま）。捨てずに使い続け、大きさと出力先だけを変える
+            if (width != shownWidth || height != shownHeight) {
+                settle()
+                vd.resize(width, height, resources.displayMetrics.densityDpi)
+                shownWidth = width
+                shownHeight = height
+            }
+            vd.surface = surface
+            if (cut) Log.i(TAG, "output on ${width}x$height")
+            cut = false
             applyState()
-            if (visible && stage == null) attachSoon()
+            watchPicture()
+        }
+        private val joining = Runnable { connect() }
+
+        /** 見えなくなって少したった。音と描画は止め終えているので、出力を外す（最後の絵は面に残る） */
+        private val parting = Runnable {
+            if (!isVisible && !cut) display?.let {
+                cut = true
+                partedAt = SystemClock.uptimeMillis()
+                it.surface = null
+                Log.i(TAG, "output off")
+            }
         }
 
         override fun onTouchEvent(event: MotionEvent) {
@@ -378,7 +419,8 @@ class GingaWallpaper : WallpaperService() {
         }
         private val attaching = Runnable {
             val surface = surfaceHolder.surface
-            if (alive && stage == null && width > 0 && surface.isValid) attach(surface, width, height)
+            // 見えていなければ、次に見えたときに connect() から来る
+            if (alive && isVisible && stage == null && width > 0 && surface.isValid) attach(surface, width, height)
         }
 
         private fun attach(surface: Surface, w: Int, h: Int) {
@@ -391,6 +433,9 @@ class GingaWallpaper : WallpaperService() {
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
                 ) ?: error("createVirtualDisplay returned null")
                 display = vd
+                shownWidth = w
+                shownHeight = h
+                Log.i(TAG, "output on ${w}x$h new")
                 present(vd)
             } catch (e: Exception) {
                 giveUp(e)
@@ -534,6 +579,8 @@ class GingaWallpaper : WallpaperService() {
         private fun clearAt(y: Float) = Settings.shadow(y, Settings.shadeLow(prefs), Settings.shadeHigh(prefs)) * prefs.getInt("shade", 50) < 75
 
         private fun detach() {
+            main.removeCallbacks(parting)
+            main.removeCallbacks(joining)
             settle()
             stage?.removeAllViews()
             stage = null
@@ -656,6 +703,8 @@ class GingaWallpaper : WallpaperService() {
 
         /** 音を絞りきるまで待つ時間（sound.js の hold より長く） */
         private const val HUSH = 500L
+        private const val PART = 700L   // 見えなくなってから出力を外すまで（HUSH より長く、休まされるより早く）
+        private const val REST = 300L   // 出力を外してから、同じ面につなぎ直すまでの間
         private const val GAP = 800L    // 仮想ディスプレイを捨ててから、同じ面に次を作るまでの間
 
         /** 変わったら、ローテーションの時間を見直す設定 */

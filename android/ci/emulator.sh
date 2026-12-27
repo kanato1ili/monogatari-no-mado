@@ -95,9 +95,13 @@ adb shell input keyevent SLEEP; sleep 8
 cpu() { adb shell 'for p in $(pgrep -f "jp.personal.ginga|webview"); do cat /proc/$p/stat; done' 2>/dev/null | awk '{s+=$14+$15} END{print s+0}'; }
 c0=$(cpu); sleep 10; c1=$(cpu); echo "asleep cpu ticks: $c0 -> $c1" | tee shots/cpu.txt
 [ "$c0" -gt 0 ] && [ $((c1 - c0)) -lt 100 ]
+# 隠れている間は、壁紙の面へ何もつないでいないこと（つないだままだと、端末全体が固まることがある）
+output() { adb logcat -d -s Ginga:I | grep -o 'output o[nf]*' | tail -1; }
+[ "$(output)" = "output off" ]
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 5
 shot 6-resume
 moving 6-resume
+[ "$(output)" = "output on" ]
 
 # 音を鳴らしたまま別のアプリを開いても、裏で CPU を使わないこと（10秒で0.5秒未満）
 sound() { adb shell am instrument -w -e class jp.personal.ginga.SetWallpaperTest#chooseWork -e sound $1 jp.personal.ginga.test/androidx.test.runner.AndroidJUnitRunner | grep -q "OK (1 test)"; }
@@ -108,6 +112,16 @@ adb shell am start -W -a android.settings.SETTINGS; sleep 10
 c0=$(cpu); sleep 10; c1=$(cpu); echo "other app cpu ticks: $c0 -> $c1" | tee -a shots/cpu.txt
 [ "$c0" -gt 0 ] && [ $((c1 - c0)) -lt 50 ]
 sound off; adb shell input keyevent HOME; sleep 70
+
+# 隠れている間に大きさが変わっても、すぐ戻っても、絵が出て動くこと
+adb shell am start -W -a android.settings.SETTINGS; sleep 4
+adb shell wm size 1968x2184; sleep 6; [ "$(output)" = "output off" ]
+adb shell input keyevent HOME; sleep 8; shot 6s-hidden-size; moving 6s-hidden-size
+adb shell wm size reset; sleep 25
+for gap in 0.3 0.7 0.9 1.2; do
+  adb shell "am start -W -a android.settings.SETTINGS; sleep $gap; input keyevent HOME"; sleep 6
+  shot 6q-gap$gap; moving 6q-gap$gap
+done
 
 # 大きさの切り替えの直後に画面を消しても、点けたら動き出すこと（間隔を変えて4回）
 for gap in 0 0 0 1 3 7; do
