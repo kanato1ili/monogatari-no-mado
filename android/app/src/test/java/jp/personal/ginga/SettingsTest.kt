@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsTest {
+    /** 読み込み直した理由のまとめ: 多い順に数え、新しい3回の日時を出す */
+    @Test
+    fun loadReasons() {
+        assertEquals("", Loads.sum(emptyList()))
+        val log = listOf("12/27 9:00|アプリの起動", "12/27 9:10|3Dの途切れ", "12/27 9:20|3Dの途切れ", "12/27 9:30|物語か負荷の変更")
+        assertEquals("読み込み直し（最近の4回）\n 2回 3Dの途切れ\n 1回 アプリの起動\n 1回 物語か負荷の変更\n最後 12/27 9:30、12/27 9:20、12/27 9:10", Loads.sum(log))
+    }
+
     @Test
     fun nextWork() {
         fun go(from: String, vararg favs: String) = Settings.next(Works[from], favs.toSet())?.id

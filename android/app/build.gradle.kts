@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         // CI では実行番号を使い、ビルドごとに増やす（上書き更新できるように）
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "3.3.1"
+        versionName = "3.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -60,6 +60,9 @@ abstract class WebAssets : DefaultTask() {
                 .replace(Regex("""<link [^>]*fonts\.[^>]*>\s*"""), "")
                 .replace(Regex("""<script src="https://[^"]*three\.min\.js"[^>]*>"""), """<script src="three.min.js">""")
                 .replace("</style>", "@font-face{font-family:\"Zen Antique\";src:url(../zen-antique.ttf)}\n.wall #quote{font-family:var(--display)}\n</style>")
+                // 壁紙の印は、本文より先に付ける。作品の JS が付けるのを待つと、読み込みの間だけ Web 版のボタンが見える
+                .replace("<head>", "<head>\n<script>if(location.hash==='#wallpaper')document.documentElement.classList.add('wall')</script>")
+            check("classList.add('wall')</script>" in html) { "${f.name} に <head> がありません" }
             check("https://" !in html && """<script src="three.min.js">""" in html) { "${f.name} に外部の読み込みが残っています" }
             if (f.name != "index.html") { dir.resolve(f.name).writeText(html); return@forEach }   // 独立した作品
             dir.resolve("ginga.html").writeText(html)

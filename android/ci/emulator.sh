@@ -90,6 +90,7 @@ moving 5c-fold8-main
 adb shell wm size reset; sleep 25
 
 # 画面を消して戻す
+adb shell "run-as jp.personal.ginga sh -c 'rm -f cache/scene-*'"
 adb shell input keyevent SLEEP; sleep 8
 # 画面が消えている間に CPU を使っていないこと（10秒で1秒未満）
 cpu() { adb shell 'for p in $(pgrep -f "jp.personal.ginga|webview"); do cat /proc/$p/stat; done' 2>/dev/null | awk '{s+=$14+$15} END{print s+0}'; }
@@ -98,6 +99,7 @@ c0=$(cpu); sleep 10; c1=$(cpu); echo "asleep cpu ticks: $c0 -> $c1" | tee shots/
 # 隠れている間は、壁紙の面へ何もつないでいないこと（つないだままだと、端末全体が固まることがある）
 output() { adb logcat -d -s Ginga:I | grep -o 'output o[nf]*' | tail -1; }
 [ "$(output)" = "output off" ]
+adb shell run-as jp.personal.ginga ls cache | grep -q "^scene-.*jpg"   # 隠れる直前の景色が残っていること
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 5
 shot 6-resume
 moving 6-resume
@@ -180,6 +182,9 @@ adb shell 'pkill -9 -f "sandboxe[d]_process"' || true
 adb shell am broadcast -n jp.personal.ginga/.ControlWidget -a jp.personal.ginga.GO --ei n 1
 sleep 12
 adb logcat -d -s Ginga:W | grep "描画プロセスが終了"
+# 作り直す間は、隠れる直前の景色で覆うこと
+adb logcat -d -s Ginga:I | sed -n '/描画プロセスが終了/,$p' > shots/recover.txt
+grep 'hold picture=true' shots/recover.txt; grep 'fresh load: 描画係' shots/recover.txt
 shot 7-recovered
 moving 7-recovered
 adb logcat -d -s Ginga:I | grep 'ginga:stop=1'

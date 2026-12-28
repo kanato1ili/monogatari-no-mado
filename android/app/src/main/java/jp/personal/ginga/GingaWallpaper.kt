@@ -41,6 +41,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import org.json.JSONObject
 
 /**
  * 物語のライブ壁紙。どの作品を映すかは設定（Settings.work）で決まる。
@@ -57,6 +58,9 @@ class GingaWallpaper : WallpaperService() {
         private val prefs = Settings.prefs(this@GingaWallpaper)
         private var web: WebView? = null
         private var ready = false
+        private var drawn = false        // いまのページが、1度は景色を描いた
+        private var tired = false        // 描けるのを待ちくたびれて、覆いを外した
+        private var why = "壁紙の画面の作り直し"   // 次に最初から読み込むときの理由
         private var alive = true
         private var display: VirtualDisplay? = null
         private var screen: Presentation? = null
@@ -208,9 +212,13 @@ class GingaWallpaper : WallpaperService() {
             Log.i(TAG, "visible=$visible")
             yielded = false   // 譲ったあとは、次にホームを開いたときに改めて確かめる
             if (visible) crashes = 0 else {
+                val repeated = main.hasCallbacks(parting)   // 隠れた知らせは重なることがある。先延ばしにしない
+                if (!repeated) {
+                    main.postDelayed(parting, PART)   // 先に予約する。古い Android では、keep() の写し取りが終わるまで待たされる
+                    keep()
+                }
                 settle()
                 main.removeCallbacks(joining)
-                if (!main.hasCallbacks(parting)) main.postDelayed(parting, PART)   // 隠れた知らせは重なることがある。先延ばしにしない
             }
             watchBattery(visible)
             tick()
@@ -289,11 +297,12 @@ class GingaWallpaper : WallpaperService() {
             val box = stage
             when {
                 web == null || Settings.page(prefs) == page -> Unit
-                !active || box == null -> dropWeb()
+                !active || box == null -> { why = CHANGED; dropWeb() }
                 else -> {
                     val new = Settings.work(prefs)
                     val v = veil ?: Veil(this@GingaWallpaper).also { veil = it; box.addView(it, FrameLayout.LayoutParams(-1, -1)) }
                     main.removeCallbacks(lifting)   // 前の切り替えの幕上げが残っていても、ここで取り消す
+                    main.removeCallbacks(tiring)
                     main.removeCallbacks(lifted)
                     v.cover(shownWork, new)
                     shownWork = new
@@ -312,20 +321,54 @@ class GingaWallpaper : WallpaperService() {
         private val covered = Runnable {
             covering = false
             main.removeCallbacks(lifting)
-            main.postDelayed(lifting, 90_000)   // 描けたという知らせが来なくても、いつまでも隠さない（早すぎると、まだ黒い画面が見える）
+            main.removeCallbacks(tiring)
+            main.postDelayed(tiring, 90_000)   // 描けたという知らせが来なくても、いつまでも隠さない（早すぎると、まだ黒い画面が見える）
             if (Settings.page(prefs) == page) {
                 applyState()   // 元の作品へ戻された。絞った音も戻す
                 if (ready) lift(0)
             } else web?.let {
                 ready = false
+                drawn = false
+                tired = false
                 page = Settings.page(prefs)
                 Log.i(TAG, "load $page")
                 it.loadUrl(BASE + page)
             }
         }
         private val lifting = Runnable {
-            veil?.lift()
-            main.postDelayed(lifted, Veil.LIFT + 100)
+            veil?.let {
+                main.removeCallbacks(lifted)   // 上がる途中でもう一度呼ばれたら、最後の分が上がりきるまで外さない
+                main.postDelayed(lifted, it.fall + 100)
+                it.lift()
+            }
+        }
+
+        /** 最初から読み込む間、まだ何も描けていない画面を見せない。隠れる直前の景色か、無ければ物語の色の幕で覆う */
+        private fun hold() {
+            val box = stage ?: return
+            if (drawn || tired || veil != null) return
+            val work = Settings.work(prefs)
+            val kept = Scene.get(this@GingaWallpaper, width, height, work)
+            Log.i(TAG, "hold picture=${kept != null} same=${kept?.same}")
+            veil = Veil(this@GingaWallpaper).also {
+                it.hold(work, kept?.picture)
+                if (kept?.same == false) it.cover(work, work)   // 前の物語の景色から、いつもの幕へ
+                box.addView(it, FrameLayout.LayoutParams(-1, -1))
+            }
+            shownWork = work
+            main.removeCallbacks(tiring)
+            main.postDelayed(tiring, HOLD)
+        }
+        private val tiring = Runnable { tired = true; lift(0) }
+
+        /** 隠れる直前の景色を取っておく。まだ描けていないときや、幕の途中は取らない */
+        private fun keep() {
+            if (!drawn || veil != null || cut || isPreview || Settings.page(prefs) != page) return
+            val w = shownWidth
+            val h = shownHeight
+            val work = Settings.work(prefs)
+            val k = (1280f / maxOf(w, h, 1)).coerceAtMost(1f)
+            copy((w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1)) { Scene.put(this@GingaWallpaper, w, h, work, it) }
         }
         private val lifted = Runnable {
             veil?.let {
@@ -338,17 +381,18 @@ class GingaWallpaper : WallpaperService() {
 
         private fun lift(wait: Long) {
             if (veil == null || covering) return
+            main.removeCallbacks(tiring)
             main.removeCallbacks(lifting)
             main.postDelayed(lifting, wait)
         }
 
         /** 見えなくなったら、演出は途中でやめる。まだ替えていなければ、次に見えたときに新しい作品で始める */
         private fun settle() {
-            listOf(covered, lifting, lifted).forEach(main::removeCallbacks)
+            listOf(covered, lifting, lifted, tiring).forEach(main::removeCallbacks)
             covering = false
             lifted.run()
             shownWork = Settings.work(prefs)
-            if (web != null && Settings.page(prefs) != page) dropWeb()
+            if (web != null && Settings.page(prefs) != page) { why = CHANGED; dropWeb() }
         }
 
 
@@ -397,6 +441,8 @@ class GingaWallpaper : WallpaperService() {
             val quiet = dead || !ready
             web = null
             ready = false
+            drawn = false
+            tired = false
             (view.parent as? ViewGroup)?.removeView(view)
             if (quiet) return view.destroy()
             view.evaluateJavascript("window.Ginga&&Ginga.pause()", null)
@@ -407,6 +453,7 @@ class GingaWallpaper : WallpaperService() {
         /** 最後の手段。画面も WebView も捨てて、最初から作る */
         private fun rebuild() {
             Log.i(TAG, "rebuild")
+            why = "絵が出ないか止まった"
             dropWeb()
             detach()
             attachSoon()
@@ -489,7 +536,7 @@ class GingaWallpaper : WallpaperService() {
             } catch (e: Exception) {
                 // WebView 本体の更新中などは作れないことがある
                 Log.e(TAG, "WebView を用意できませんでした", e)
-                retryLater(dead = false)
+                retryLater(dead = false, "WebViewを用意できず")
                 null
             }
         }
@@ -498,8 +545,13 @@ class GingaWallpaper : WallpaperService() {
 
         /** 1回目はすぐ、続けて失敗したら間隔を延ばしながら作り直す */
         /** dead=描画プロセスごと落ちた。生きているなら、音を絞りきってから捨てる（途中で切ると大きな音がする） */
-        private fun retryLater(dead: Boolean) {
+        private fun retryLater(dead: Boolean, reason: String) {
+            why = reason + if (isVisible) "（表示中）" else "（隠れている間）"
             dropWeb(dead)
+            if (active) {
+                settle()   // 前のページの幕上げの予約が、次のページの覆いを外さないように
+                hold()
+            }
             waiting = true
             main.removeCallbacks(again)
             main.postDelayed(again, RETRY[crashes++.coerceAtMost(RETRY.size - 1)])
@@ -550,10 +602,10 @@ class GingaWallpaper : WallpaperService() {
         }
 
         /** いま描けている絵を、小さく写し取る（届いた先の面は、仮想ディスプレイが相手だと読めない） */
-        private fun copy(then: (Bitmap) -> Unit) {
+        private fun copy(w: Int = 48, h: Int = 48, then: (Bitmap) -> Unit) {
             val window = screen?.window ?: return
             if (blind) return
-            val b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             try {
                 PixelCopy.request(window, b, { if (it == PixelCopy.SUCCESS) then(b) else Log.w(TAG, "picture: copy failed $it") }, main)
             } catch (e: IllegalArgumentException) {
@@ -601,12 +653,14 @@ class GingaWallpaper : WallpaperService() {
             sounding = run && !still && soundAllowed()
             watchLean(run && !still && !saving && Settings.text(prefs, "tilt", "${Settings.TILT}") != "0")
             if (run) ControlWidget.show(this@GingaWallpaper, viewName = Settings.view(prefs, width, height))
+            if (run) hold()   // WebView を載せるより先に覆う
             val view = mount() ?: return
             if (run) view.onResume()
             if (!ready) return
             val o = Settings.toJson(prefs, width, height, power.isPowerSaveMode, sounding && !covering, charge)
             // 計測の表示は、オンにしたときだけ読み込む
-            val meter = "(function(on){window.GingaMeterOn=on;if(window.GingaMeter)GingaMeter.show(on);else if(on)document.head.appendChild(document.createElement('script')).src='meter.js'})(${Settings.on(prefs, "meter", false)})"
+            val loads = if (Settings.on(prefs, "meter", false)) "window.GingaLoads=${JSONObject.quote(Loads.text(this@GingaWallpaper))};" else ""
+            val meter = loads + "(function(on){window.GingaMeterOn=on;if(window.GingaMeter)GingaMeter.show(on);else if(on)document.head.appendChild(document.createElement('script')).src='meter.js'})(${Settings.on(prefs, "meter", false)})"
             view.evaluateJavascript("window.Ginga&&(Ginga.wall($o),Ginga.${if (run) "resume" else "pause"}());$meter") {
                 // JS が止まり、音も絞りきってから WebView を休ませる（途中で切るとブツッと鳴る）
                 if (!run) main.postDelayed({ if (web === view && !active) view.onPause() }, HUSH)
@@ -642,11 +696,13 @@ class GingaWallpaper : WallpaperService() {
                     m.message().removePrefix("ginga:stop=").toIntOrNull()?.let { if (active && web === this@apply && page == Settings.page(prefs)) ControlWidget.show(this@GingaWallpaper, stop = it) }
                     // resume を伝えるまで描かないので、ready の後の知らせなら新しいページのもの
                     if (ready && web === this@apply && m.message().startsWith("ginga:drawn")) main.post {
+                        if (!ready || web !== this@apply) return@post   // 待つ間に、次のページへ替わった
+                        drawn = true
                         lift(200)
                         watchPicture(3000)
                     }
                     // WebGL が途切れたときも、描画プロセスが落ちたときと同じ手順（回数の上限つき）で作り直す
-                    if (m.message() == "ginga:context-lost") main.post { if (web === this@apply) retryLater(dead = false) }
+                    if (m.message() == "ginga:context-lost") main.post { if (web === this@apply) retryLater(dead = false, "3Dの途切れ") }
                     return true
                 }
             }
@@ -662,11 +718,12 @@ class GingaWallpaper : WallpaperService() {
                 // メモリ不足などで描画プロセスが落ちたら、壁紙ごと落ちないように作り直す
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     Log.w(TAG, "描画プロセスが終了 crash=${detail.didCrash()}")
-                    if (web === view) retryLater(dead = true) else view.destroy()
+                    if (web === view) retryLater(dead = true, if (detail.didCrash()) "描画係の異常終了" else "描画係をシステムが終了") else view.destroy()
                     return true
                 }
             }
             page = Settings.page(prefs)
+            if (!isPreview) Loads.note(this@GingaWallpaper, why)
             loadUrl(BASE + page)
         }
     }
@@ -705,6 +762,8 @@ class GingaWallpaper : WallpaperService() {
         private const val HUSH = 500L
         private const val PART = 700L   // 見えなくなってから出力を外すまで（HUSH より長く、休まされるより早く）
         private const val REST = 300L   // 出力を外してから、同じ面につなぎ直すまでの間
+        private const val HOLD = 30_000L   // 最初から読み込むとき、描けるのを待つ上限
+        private const val CHANGED = "物語か負荷の変更"
         private const val GAP = 800L    // 仮想ディスプレイを捨ててから、同じ面に次を作るまでの間
 
         /** 変わったら、ローテーションの時間を見直す設定 */

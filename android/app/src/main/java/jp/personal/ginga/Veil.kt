@@ -47,6 +47,22 @@ class Veil(c: Context) : View(c) {
     private var tintAt = 0L
     private var lamp = intArrayOf(0, 0)
     private var deep = intArrayOf(0, 0)
+    private var photo: Bitmap? = null   // 幕の代わりに見せる、隠れる直前の景色
+    private var photoAt = 0L            // 写真から幕へ移り始めた時刻（0=写真のまま）
+    private val still = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** 最初から読み込むとき。はじめから下りた状態で置く。直前の景色があれば、幕の代わりにそれを見せる */
+    fun hold(work: Work, picture: Bitmap?) {
+        lamp = intArrayOf(work.lamp, work.lamp)
+        deep = intArrayOf(work.deep, work.deep)
+        tintAt = born
+        photo = picture
+        level = 1f
+        move(1f, 1)
+    }
+
+    /** 上がりきるまでの時間。写真からは、同じ景色へ短く溶かす */
+    val fall get() = if (photo != null && photoAt == 0L) MELT else LIFT
 
     /** 幕を下ろす。途中で行き先が変わっても、今の濃さと色からそのまま続ける */
     fun cover(old: Work, new: Work) {
@@ -55,10 +71,11 @@ class Veil(c: Context) : View(c) {
         lamp = intArrayOf(if (tintAt == 0L) old.lamp else blend(lamp, m), new.lamp)
         deep = intArrayOf(if (tintAt == 0L) old.deep else blend(deep, m), new.deep)
         tintAt = now
+        if (photo != null && photoAt == 0L) photoAt = now
         move(1f, COVER)
     }
 
-    fun lift() = move(0f, LIFT)
+    fun lift() = move(0f, fall)
 
     private fun move(target: Float, ms: Long) {
         from = level
@@ -76,7 +93,15 @@ class Veil(c: Context) : View(c) {
     override fun onDraw(g: Canvas) {
         val now = SystemClock.uptimeMillis()
         level = from + (to - from) * ease((now - since) / span.toFloat())
-        paint(g, width.toFloat(), height.toFloat(), level, mix(now), (now - born) / 1000f)
+        val gone = if (photoAt == 0L) 0f else ease((now - photoAt) / COVER.toFloat())
+        if (gone >= 1f) photo = null
+        val p = photo
+        if (p == null || gone > 0f) paint(g, width.toFloat(), height.toFloat(), level, mix(now), (now - born) / 1000f)
+        if (p != null) {
+            still.alpha = (255 * level * (1 - gone)).toInt()
+            g.drawBitmap(p, null, box.apply { set(0f, 0f, width.toFloat(), height.toFloat()) }, still)
+            if (to == 1f && level == 1f && photoAt == 0L) return   // 動かない写真。読み込みの邪魔をしないよう、描き直さない
+        }
         if (level > 0f || to > 0f) postInvalidateOnAnimation()
     }
 
@@ -113,5 +138,6 @@ class Veil(c: Context) : View(c) {
     companion object {
         const val COVER = 900L
         const val LIFT = 1700L
+        const val MELT = 900L
     }
 }

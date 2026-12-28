@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             slider("3Dの負荷", 1, 10, Settings.load(prefs), { "$it" }, ::loadNote) { prefs.edit().putString("load", "$it").apply() }
             toggle("電池が減ったら自動で画質を下げる", "残り30%で画質を下げ、15%で動かない1枚の絵にします。充電を始めると戻ります", "battery", true)
             toggle("省電力モード中は動きを控えめにする", "その間は30コマに抑え、傾きにも反応しません", "saver", true)
-            toggle("コマ数の計測を表示する", "コマ数と描く時間を、壁紙の上に小さく出します。重い場面を調べるときに使います", "meter", false)
+            toggle("コマ数の計測を表示する", "コマ数と描く時間、最初から読み込み直した理由を、壁紙の上に小さく出します。重い場面や、戻ったときの乱れを調べるときに使います", "meter", false)
         }
         // 5. 聞こえ方
         section(list, "音") {

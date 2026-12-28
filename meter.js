@@ -23,6 +23,7 @@ window.GingaMeter = (() => {
     if (i.cur != null) L.push('場面 ' + (i.cur + 1) + (i.tr != null && i.tr !== false ? '  移動中' : '') + (i.hold ? '  用意待ち' : ''));
     L.push('裏の用意 ' + links + '本  ' + par); if (slow > 8) L.push('止まった所 ' + what + ' ' + slow.toFixed(0) + 'ms');
     if (name) L.push(name); if (errs) L.push('GLエラー ' + err + ' ×' + errs);
+    if (window.GingaLoads) L.push(window.GingaLoads);
     el.textContent = L.join('\n'); n = gap = hitch = js = jsMax = links = slow = 0; since = now;
   }
   function show(v) {
